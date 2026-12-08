@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,10 +18,10 @@ from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import models
-from ..config import get_settings
+from ..config import Settings, get_settings
 from ..db import get_db
-from ..errors import ApiError, NotFoundError
-from ..passwords import hash_password, verify_password
+from ..errors import ApiError
+from ..passwords import hash_password, verify_dummy_password, verify_password
 from ..ratelimit import consume_limit, get_client_ip_for_rate_limit
 from ..repositories import auth as auth_repo
 from ..repositories import members as members_repo
@@ -32,8 +34,25 @@ from .activation_service import (
 )
 from .roles_service import ensure_member_role, has_permission, normalize_roles
 
-# 로그인 레이트리밋 (slowapi)
-limiter_login = Limiter(key_func=get_client_ip_for_rate_limit)
+# 로그인 레이트리밋 (slowapi — endpoint 키 스타일로 scope 공유 보장)
+limiter_login = Limiter(
+    key_func=get_client_ip_for_rate_limit,
+    key_style="endpoint",
+)
+_SESSION_FINGERPRINT_NAMESPACE = "session-cred-fp-v1"
+
+
+def session_password_fingerprint(
+    password_hash: str, settings: Settings | None = None
+) -> str:
+    """비밀번호 변경·재설정 시 기존 세션을 무효화하기 위한 해시 지문."""
+    current = settings or get_settings()
+    digest = hmac.new(
+        current.jwt_secret.encode("utf-8"),
+        f"{_SESSION_FINGERPRINT_NAMESPACE}:{password_hash}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return digest[:32]
 
 
 # ---- 세션 데이터 클래스 ----
@@ -62,6 +81,7 @@ class CurrentUser:
     roles: list[str]
     id: int | None = None
     email: str | None = None
+    pwd_fp: str | None = None
 
 
 # ---- 세션 파싱/정규화 ----
@@ -76,30 +96,28 @@ def _get_user_session(req: Request) -> CurrentUser | None:
         roles = normalize_roles(data.get("roles"))
         mid = data.get("id")
         email = data.get("email")
+        pwd_fp = data.get("pwd_fp")
         if isinstance(sid, str) and sid:
             _id = int(mid) if isinstance(mid, (int, str)) else None
             _email = email if isinstance(email, str) else None
-            return CurrentUser(student_id=sid, roles=roles, id=_id, email=_email)
+            _pwd_fp = pwd_fp if isinstance(pwd_fp, str) and pwd_fp else None
+            return CurrentUser(
+                student_id=sid, roles=roles, id=_id, email=_email, pwd_fp=_pwd_fp
+            )
     return None
 
 
-def _set_user_session(
-    req: Request,
-    *,
-    student_id: str,
-    roles: list[str],
-    id: int | None = None,
-    email: str | None = None,
-) -> None:
+def _set_user_session(req: Request, user: CurrentUser) -> None:
     """통합 세션(user) 설정.
 
     모든 인증은 MemberAuth를 통하며, user 키에 통합 저장한다.
     """
     req.session["user"] = {
-        "student_id": student_id,
-        "roles": roles,
-        "id": id,
-        "email": email,
+        "student_id": user.student_id,
+        "roles": user.roles,
+        "id": user.id,
+        "email": user.email,
+        "pwd_fp": user.pwd_fp,
     }
 
 
@@ -116,13 +134,16 @@ async def _refresh_user_session(
     req: Request,
     user: CurrentUser,
 ) -> tuple[CurrentUser, models.Member]:
-    """DB의 현재 회원·역할을 세션에 반영한다."""
-    try:
-        member = await members_repo.get_member_by_student_id(db, user.student_id)
-    except NotFoundError:
+    """DB의 현재 회원·역할·비밀번호 지문을 검증하고 세션에 반영한다."""
+    member, creds = await auth_repo.get_member_with_auth_by_student_id(
+        db, user.student_id
+    )
+    if member is None or creds is None or cast(str, member.status) != "active":
         _clear_session(req)
-        raise HTTPException(status_code=401, detail="unauthorized") from None
-    if cast(str, member.status) != "active":
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+    expected_fp = session_password_fingerprint(cast(str, creds.password_hash))
+    if user.pwd_fp is None or not hmac.compare_digest(user.pwd_fp, expected_fp):
         _clear_session(req)
         raise HTTPException(status_code=401, detail="unauthorized")
 
@@ -131,15 +152,10 @@ async def _refresh_user_session(
         roles=ensure_member_role(normalize_roles(member.roles)),
         id=cast(int, member.id),
         email=cast(str | None, member.email),
+        pwd_fp=expected_fp,
     )
     if refreshed != user:
-        _set_user_session(
-            req,
-            student_id=refreshed.student_id,
-            roles=refreshed.roles,
-            id=refreshed.id,
-            email=refreshed.email,
-        )
+        _set_user_session(req, refreshed)
     return refreshed, member
 
 
@@ -345,10 +361,16 @@ async def login_member(
     """
     if not skip_rate_limit:
         settings = get_settings()
-        consume_limit(limiter_login, request, settings.rate_limit_login)
+        consume_limit(
+            limiter_login,
+            request,
+            settings.rate_limit_login,
+            scope="auth_login",
+        )
 
     member, creds = await auth_repo.get_member_with_auth_by_student_id(db, student_id)
     if member is None or creds is None:
+        verify_dummy_password(password)
         raise ApiError(code="login_failed", detail="login_failed", status=401)
     if not verify_password(password, cast(str, creds.password_hash)):
         raise ApiError(code="login_failed", detail="login_failed", status=401)
@@ -368,10 +390,13 @@ async def login_member(
 
     _set_user_session(
         request,
-        student_id=sid_raw,
-        roles=roles,
-        id=cast(int, member.id),
-        email=cast(str | None, member.email),
+        CurrentUser(
+            student_id=sid_raw,
+            roles=roles,
+            id=cast(int, member.id),
+            email=cast(str | None, member.email),
+            pwd_fp=session_password_fingerprint(cast(str, creds.password_hash)),
+        ),
     )
     return {"ok": "true"}
 
@@ -425,10 +450,13 @@ async def activate_member(
     # 세션 로그인 처리
     _set_user_session(
         request,
-        student_id=cast(str, member.student_id),
-        roles=ensure_member_role(normalize_roles(cast(str, member.roles))),
-        id=cast(int, member.id),
-        email=cast(str | None, member.email),
+        CurrentUser(
+            student_id=cast(str, member.student_id),
+            roles=ensure_member_role(normalize_roles(cast(str, member.roles))),
+            id=cast(int, member.id),
+            email=cast(str | None, member.email),
+            pwd_fp=session_password_fingerprint(pwd_hash),
+        ),
     )
     return {"ok": "true"}
 
@@ -440,19 +468,45 @@ async def change_member_password(
     current_password: str,
     new_password: str,
 ) -> dict[str, str]:
-    """멤버 비밀번호 변경."""
+    """멤버 비밀번호 변경 (행 잠금 + 조건부 갱신으로 경합 차단, 타 기기 세션 무효화)."""
     settings = get_settings()
     consume_limit(limiter_login, request, settings.rate_limit_login)
 
-    auth_row = await auth_repo.get_member_auth_by_student_id(db, member.student_id)
-
-    if auth_row is None:
+    member_row, auth_row = await auth_repo.get_member_with_auth_for_update(
+        db, member.student_id
+    )
+    if (
+        member_row is None
+        or auth_row is None
+        or cast(str, member_row.status) != "active"
+    ):
         raise HTTPException(status_code=401, detail="unauthorized")
-    if not verify_password(current_password, cast(str, auth_row.password_hash)):
+    old_hash = cast(str, auth_row.password_hash)
+    if not verify_password(current_password, old_hash):
         raise HTTPException(status_code=401, detail="login_failed")
 
     new_hash = hash_password(new_password)
-    await auth_repo.update_member_auth_password(db, auth_row, new_hash)
+    replaced = await auth_repo.replace_member_auth_password_if_unchanged(
+        db,
+        auth_row,
+        expected_hash=old_hash,
+        password_hash=new_hash,
+    )
+    if not replaced:
+        raise HTTPException(status_code=401, detail="login_failed")
+    # 갱신이 커밋된 경우에만 현재 세션 지문을 교체해 타 기기 세션을 무효화한다.
+    current_user = _get_user_session(request)
+    if current_user is not None:
+        _set_user_session(
+            request,
+            CurrentUser(
+                student_id=current_user.student_id,
+                roles=current_user.roles,
+                id=current_user.id,
+                email=current_user.email,
+                pwd_fp=session_password_fingerprint(new_hash),
+            ),
+        )
     return {"ok": "true"}
 
 

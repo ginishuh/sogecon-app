@@ -1,13 +1,12 @@
 """댓글 라우터"""
-from http import HTTPStatus
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import schemas
 from ..db import get_db
 from ..services import comments_service
-from .auth import require_admin, require_member
+from ..services.auth_service import has_any_permission
+from .auth import require_member
 
 router = APIRouter(prefix="/comments", tags=["comments"])
 
@@ -49,26 +48,11 @@ async def delete_comment(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """댓글 삭제 (본인 또는 관리자)"""
-    # 관리자 또는 회원 체크
-    is_admin = False
-    requester_id: int
-    try:
-        await require_admin(request, db)
-        is_admin = True
-        requester_id = 0  # 관리자는 ID 체크 안 함
-    except HTTPException as exc_admin:
-        if exc_admin.status_code not in (
-            HTTPStatus.UNAUTHORIZED,
-            HTTPStatus.FORBIDDEN,
-        ):
-            raise
-        member = await require_member(request, db)
-        # require_member 성공 시 member.id는 항상 존재 (primary key 보장)
-        if member.id is None:
-            raise HTTPException(
-                status_code=500, detail="Member ID is None"
-            ) from None
-        requester_id = member.id
-
-    await comments_service.delete_comment(db, comment_id, requester_id, is_admin)
+    """댓글 삭제 (본인 또는 admin_posts 권한 관리자)"""
+    member = await require_member(request, db)
+    if member.id is None:
+        raise HTTPException(
+            status_code=500, detail="Member ID is None"
+        ) from None
+    can_moderate = await has_any_permission(db, request, ("admin_posts",))
+    await comments_service.delete_comment(db, comment_id, member.id, can_moderate)

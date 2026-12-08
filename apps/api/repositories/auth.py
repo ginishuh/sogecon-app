@@ -13,15 +13,49 @@ from ..models import Member, MemberAuth
 async def get_member_with_auth_by_student_id(
     db: AsyncSession, student_id: str
 ) -> tuple[Member | None, MemberAuth | None]:
-    """학번으로 멤버와 인증 정보를 함께 조회."""
-    stmt_member = select(Member).where(Member.student_id == student_id)
-    result_member = await db.execute(stmt_member)
-    member = result_member.scalars().first()
+    """학번으로 멤버와 인증 정보를 단일 LEFT JOIN 쿼리로 조회."""
+    stmt = (
+        select(Member, MemberAuth)
+        .outerjoin(MemberAuth, MemberAuth.student_id == Member.student_id)
+        .where(Member.student_id == student_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if row is None:
+        return None, None
+    return row[0], row[1]
 
-    stmt_auth = select(MemberAuth).where(MemberAuth.student_id == student_id)
-    result_auth = await db.execute(stmt_auth)
-    auth = result_auth.scalars().first()
 
+async def get_member_auth_for_update(
+    db: AsyncSession, student_id: str
+) -> MemberAuth | None:
+    """멤버 인증 행을 트랜잭션 끝까지 잠그고 최신 값으로 읽는다."""
+    stmt = (
+        select(MemberAuth)
+        .where(MemberAuth.student_id == student_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return (await db.execute(stmt)).scalars().first()
+
+
+async def get_member_with_auth_for_update(
+    db: AsyncSession, student_id: str
+) -> tuple[Member | None, MemberAuth | None]:
+    """Member → MemberAuth 고정 순서로 행을 잠그고 최신 상태를 읽는다.
+
+    이메일 변경·비밀번호 변경·재설정이 같은 순서로 잠가 교착과
+    검증-커밋 사이 경합(TOCTOU)을 차단한다.
+    """
+    member_stmt = (
+        select(Member)
+        .where(Member.student_id == student_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    member = (await db.execute(member_stmt)).scalars().first()
+    if member is None:
+        return None, None
+    auth = await get_member_auth_for_update(db, student_id)
     return member, auth
 
 

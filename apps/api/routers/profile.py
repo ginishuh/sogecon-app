@@ -55,12 +55,13 @@ async def submit_directory_consent(
 @router.put("/", response_model=schemas.MemberRead)
 async def update_me(
     payload: schemas.MemberUpdate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     m: CurrentMember = Depends(require_member),
 ) -> schemas.MemberRead:
     row = await members_service.get_member_by_student_id(db, m.student_id)
     updated = await members_service.update_member_profile(
-        db, member_id=cast(int, row.id), data=payload
+        db, member_id=cast(int, row.id), data=payload, request=request
     )
     return schemas.MemberRead.model_validate(updated)
 

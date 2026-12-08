@@ -7,14 +7,14 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal, Never, cast
 
-from fastapi import UploadFile
+from fastapi import Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 
 from .. import models, schemas
-from ..errors import AlreadyExistsError, ApiError, ForbiddenError
+from ..errors import AlreadyExistsError, ApiError, ForbiddenError, NotFoundError
 from ..repositories import members as members_repo
 from ..repositories import signup_requests as signup_requests_repo
 from . import upload_service as upload_service_module
@@ -22,6 +22,7 @@ from .activation_service import create_member_activation_token
 from .member_identity import (
     lock_and_check_new_member_identity,
     normalize_email_update,
+    prepare_self_email_update,
     require_student_id,
 )
 from .roles_service import (
@@ -322,19 +323,22 @@ async def update_member_profile_admin(
     if not raw_payload:
         return await members_repo.get_member(db, member_id)
 
-    member = await members_repo.get_member(db, member_id)
+    sanitized_data: dict[str, object] = {
+        key: value.strip() if isinstance(value, str) else value
+        for key, value in raw_payload.items()
+    }
+    raw_admin_email = sanitized_data.get("email")
+    if isinstance(raw_admin_email, str) and raw_admin_email.strip():
+        await signup_requests_repo.lock_email(db, raw_admin_email)
+    member = await members_repo.get_member_for_update(db, member_id)
+    if member is None:
+        raise NotFoundError(code="member_not_found", detail="Member not found")
     if "status" in raw_payload:
         await _ensure_not_deactivating_last_super_admin(
             db,
             member=member,
             next_status=raw_payload.get("status"),
         )
-
-    sanitized_data: dict[str, object] = {
-        key: value.strip() if isinstance(value, str) else value
-        for key, value in raw_payload.items()
-    }
-
     email_unchanged = await normalize_email_update(
         db, member=member, sanitized_data=sanitized_data
     )
@@ -384,22 +388,29 @@ async def _require_directory_consent_to_open(
 
 
 async def update_member_profile(
-    db: AsyncSession, *, member_id: int, data: schemas.MemberUpdate
+    db: AsyncSession,
+    *,
+    member_id: int,
+    data: schemas.MemberUpdate,
+    request: Request | None = None,
 ) -> models.Member:
     raw_payload = data.model_dump(exclude_unset=True)
+    current_password = cast(str | None, raw_payload.pop("current_password", None))
     if not raw_payload:
-        return await members_repo.update_member_profile(
-            db, member_id=member_id, data=data
-        )
+        return await members_repo.get_member(db, member_id)
     sanitized_data: dict[str, object] = {
         key: value.strip() if isinstance(value, str) else value
         for key, value in raw_payload.items()
     }
-    email_unchanged = "email" in sanitized_data and await normalize_email_update(
-        db,
-        member=await members_repo.get_member(db, member_id),
-        sanitized_data=sanitized_data,
-    )
+    email_unchanged = False
+    if "email" in sanitized_data:
+        email_unchanged = await prepare_self_email_update(
+            db,
+            member_id=member_id,
+            sanitized_data=sanitized_data,
+            current_password=current_password,
+            request=request,
+        )
     phone_value = sanitized_data.get("phone")
     if isinstance(phone_value, str):
         normalized_phone = phone_value.strip() or None
@@ -419,6 +430,7 @@ async def update_member_profile(
         db, member_id=member_id, visibility=sanitized_data.get("visibility")
     )
     sanitized = data.model_copy(update=sanitized_data)
+    sanitized.model_fields_set.discard("current_password")
     if email_unchanged:
         sanitized.model_fields_set.discard("email")
     try:

@@ -52,6 +52,8 @@ async def create_view_request(
             detail="본인 정보는 요청 없이 확인할 수 있습니다.",
         )
     target = await members_repo.get_member(db, target_id)
+    if cast(str, target.status) != "active":
+        raise NotFoundError(code="member_not_found", detail="Member not found")
     if is_directory_details_visible(
         target,
         viewer_student_id=cast(str, requester.student_id),
@@ -118,7 +120,8 @@ async def decide_view_request(
     request_id: int,
     decision: ViewDecision,
 ) -> DirectoryViewRequestRead:
-    row = await view_repo.get_by_id(db, request_id)
+    # 요청 행 → 요청자 행 순서로 잠가 정지·동시 결정 경합을 직렬화한다.
+    row = await view_repo.get_by_id_for_update(db, request_id)
     if row is None or int(cast(int, row.target_id)) != int(cast(int, target.id)):
         raise NotFoundError(
             code="view_request_not_found",
@@ -129,10 +132,17 @@ async def decide_view_request(
             code="view_request_not_pending",
             detail="대기 중인 요청만 처리할 수 있습니다.",
         )
+    requester = await members_repo.get_member_for_update(
+        db, int(cast(int, row.requester_id))
+    )
+    if requester is None or cast(str, requester.status) != "active":
+        raise NotFoundError(
+            code="view_request_not_found",
+            detail="보기 요청을 찾을 수 없습니다.",
+        )
     setattr(row, "status", decision)
     setattr(row, "decided_at", datetime.now(tz=UTC))
     saved = await view_repo.save(db, row)
-    requester = await members_repo.get_member(db, int(cast(int, saved.requester_id)))
     return _to_read(saved, requester)
 
 

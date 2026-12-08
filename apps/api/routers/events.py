@@ -8,7 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import schemas
 from ..db import get_db
 from ..services import events_service
-from .auth import CurrentAdmin, CurrentMember, require_admin, require_member
+from .auth import (
+    CurrentMember,
+    CurrentUser,
+    require_member,
+    require_permission,
+)
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -35,7 +40,9 @@ async def get_event(
 async def create_event(
     payload: schemas.EventCreate,
     db: AsyncSession = Depends(get_db),
-    _admin: CurrentAdmin = Depends(require_admin),
+    _admin: CurrentUser = Depends(
+        require_permission("admin_events", allow_admin_fallback=False)
+    ),
 ) -> schemas.EventRead:
     event = await events_service.create_event(db, payload)
     return schemas.EventRead.model_validate(event)

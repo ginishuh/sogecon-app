@@ -138,6 +138,20 @@ async def get_event(db: AsyncSession, event_id: int) -> models.Event:
     return event
 
 
+async def get_event_for_update(db: AsyncSession, event_id: int) -> models.Event:
+    """행사 행을 트랜잭션 끝까지 잠그고 최신 값으로 읽는다."""
+    stmt = (
+        select(models.Event)
+        .where(models.Event.id == event_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    event = (await db.execute(stmt)).scalars().first()
+    if event is None:
+        raise NotFoundError(code="event_not_found", detail="Event not found")
+    return event
+
+
 async def create_event(db: AsyncSession, payload: schemas.EventCreate) -> models.Event:
     data = payload.model_dump()
     event = models.Event(**data)
@@ -150,7 +164,7 @@ async def create_event(db: AsyncSession, payload: schemas.EventCreate) -> models
 async def update_event(
     db: AsyncSession, event_id: int, payload: schemas.EventUpdate
 ) -> models.Event:
-    event = await get_event(db, event_id)
+    event = await get_event_for_update(db, event_id)
     data = payload.model_dump(exclude_unset=True)
     for key, value in data.items():
         setattr(event, key, value)
