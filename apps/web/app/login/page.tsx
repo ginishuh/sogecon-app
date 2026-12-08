@@ -9,6 +9,7 @@ import { login } from '../../services/auth';
 import { useToast } from '../../components/toast';
 import { ApiError } from '../../lib/api';
 import { memberApiErrorToMessage } from '../../lib/error-map';
+import { resolveSafeNextPath } from '../../lib/safe-next';
 import { useAuth } from '../../hooks/useAuth';
 import { MEMBER_LANGUAGE } from '../../lib/member-language';
 import { AuthHeading, AuthPage } from '../../components/auth-page';
@@ -40,7 +41,7 @@ function LoginForm() {
       setLoginError(null);
       await invalidate();
       show('로그인되었습니다.', { type: 'success' });
-      const dest = typeof next === 'string' && next.startsWith('/') ? (next as Route) : ('/' as Route);
+      const dest = resolveSafeNextPath(next, '/') as Route;
       router.replace(dest);
     },
     onError: (e: unknown) => {

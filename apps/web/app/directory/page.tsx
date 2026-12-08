@@ -1,7 +1,9 @@
 "use client";
 
 import { MagnifyingGlass, SlidersHorizontal, X } from '@phosphor-icons/react';
-import React, { Suspense, useState, type ReactNode } from 'react';
+import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
+import Image from 'next/image';
+import React, { Suspense, useCallback, useState, type ReactNode } from 'react';
 
 import {
   FILTER_FIELDS,
@@ -17,6 +19,7 @@ import {
 import DirectoryCard from '../../components/directory-card';
 import MemberDetailModal from '../../components/member-detail-modal';
 import Button from '../../components/ui/button';
+import { resolveApiAssetUrl } from '../../lib/api';
 import type { Member } from '../../services/members';
 import { VISIBILITY_INFO } from '../../lib/member-experience';
 
@@ -59,7 +62,7 @@ function DirectoryFilters({ value, onChange, onReset, onSortChange }: DirectoryF
                 autoComplete={autocompleteHints.q}
                 className="min-h-12 w-full rounded-xl border border-neutral-border py-2 pl-12 pr-4 text-base focus:border-brand-500 focus:outline-hidden focus:ring-2 focus:ring-brand-400"
                 value={value.q}
-                placeholder="이름·이메일·회사로 검색"
+                placeholder="이름·이메일·학번으로 검색"
                 aria-label="검색어"
                 onChange={(event) => onChange('q', event.target.value)}
               />
@@ -164,6 +167,42 @@ function EmptyState({ onReset }: { onReset: () => void }) {
   );
 }
 
+function DesktopMemberAvatar({ member }: { member: Member }) {
+  const avatarUrl = member.avatar_url ? resolveApiAssetUrl(member.avatar_url) : null;
+  if (avatarUrl) {
+    return (
+      <div className="relative size-16 overflow-hidden rounded-full border border-neutral-border bg-neutral-subtle">
+        <Image
+          src={avatarUrl}
+          alt={`${member.name} 프로필 사진`}
+          fill
+          unoptimized
+          sizes="64px"
+          className="object-cover"
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="flex size-16 items-center justify-center rounded-full bg-neutral-subtle text-2xl font-medium text-text-muted" aria-hidden="true">
+      {member.name.charAt(0)}
+    </div>
+  );
+}
+
+function patchMemberInPages(
+  current: InfiniteData<MemberListPage> | undefined,
+  updated: Member,
+): InfiniteData<MemberListPage> | undefined {
+  if (!current) return current;
+  return {
+    ...current,
+    pages: current.pages.map((page) =>
+      page.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+    ),
+  };
+}
+
 function DirectoryResults({
   items,
   onLoadMore,
@@ -204,9 +243,7 @@ function DirectoryResults({
           const workSummary = [member.company, member.job_title].filter(Boolean).join(' · ');
           return (
             <li key={member.id} className="grid min-h-28 grid-cols-[4rem_minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-5 px-3 py-5 transition-colors hover:bg-surface-raised">
-              <div className="flex size-16 items-center justify-center rounded-full bg-neutral-subtle text-2xl font-medium text-text-muted" aria-hidden="true">
-                {member.name.charAt(0)}
-              </div>
+              <DesktopMemberAvatar member={member} />
               <div className="min-w-0">
                 <p className="truncate text-lg font-semibold text-text-primary">{member.name}</p>
                 <p className="mt-1 text-sm font-medium text-brand-700">{member.cohort}기</p>
@@ -247,7 +284,53 @@ function DirectoryResults({
   );
 }
 
+function DirectoryShareControl({
+  shareOpen,
+  sharePath,
+  shareFullUrl,
+  copied,
+  copyError,
+  onToggle,
+  onCopy,
+}: {
+  shareOpen: boolean;
+  sharePath: string;
+  shareFullUrl: string;
+  copied: boolean;
+  copyError: string | null;
+  onToggle: () => void;
+  onCopy: () => void;
+}) {
+  return (
+    <div className="flex min-w-0 max-w-full flex-col gap-2 text-xs text-text-muted sm:items-end">
+      <div className="flex items-center gap-2">
+        <span className="font-medium text-text-secondary">공유</span>
+        <Button type="button" variant="ghost" size="sm" aria-expanded={shareOpen} aria-controls="share-panel" onClick={onToggle}>
+          {shareOpen ? '옵션 닫기' : '링크 표시'}
+        </Button>
+      </div>
+      <div id="share-panel" role="region" aria-label="공유 옵션" hidden={!shareOpen} className="w-full max-w-full min-w-0 sm:w-auto">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+          <code className="block max-w-full min-w-0 break-all overflow-x-auto rounded bg-surface-raised px-2 py-1">{sharePath}</code>
+          <Button type="button" variant="secondary" size="sm" onClick={onCopy}>
+            {copied ? '복사 완료' : '복사'}
+          </Button>
+        </div>
+        {copyError ? (
+          <div role="alert" className="mt-1.5 space-y-1 text-xs text-state-error">
+            <p>{copyError}</p>
+            <code className="block max-w-full min-w-0 select-all break-all overflow-x-auto rounded bg-state-error-subtle px-2 py-1 text-text-primary">
+              {shareFullUrl}
+            </code>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function DirectoryPageInner() {
+  const queryClient = useQueryClient();
   const {
     filters,
     debouncedFilters,
@@ -256,7 +339,9 @@ function DirectoryPageInner() {
     resetFilters,
     setPage,
     sharePath,
+    shareFullUrl,
     copied,
+    copyError,
     copyShareLink,
   } = useDirectoryUrlSync();
 
@@ -284,6 +369,20 @@ function DirectoryPageInner() {
 
   const [shareOpen, setShareOpen] = useState(false);
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
+  const handleMemberChange = useCallback(
+    (updated: Member) => {
+      // 지연된 응답이 닫힌 모달을 다시 열거나 다른 회원 선택을 덮어쓰지 않도록 현재 선택만 갱신한다.
+      setSelectedMember((current) =>
+        current && current.id === updated.id ? { ...current, ...updated } : current,
+      );
+      queryClient.setQueriesData<InfiniteData<MemberListPage>>(
+        { queryKey: ['directory'] },
+        (current) => patchMemberInPages(current, updated),
+      );
+      void queryClient.invalidateQueries({ queryKey: ['directory'] });
+    },
+    [queryClient],
+  );
   const activeFilterCount = [filters.q, filters.cohort, filters.major, filters.company, filters.industry, filters.region, filters.jobTitle].filter((value) => value.trim()).length;
   const hasNonDefaultState = activeFilterCount > 0 || filters.sort !== 'recent' || filters.page > 0;
 
@@ -320,22 +419,15 @@ function DirectoryPageInner() {
               </Button>
             ) : null}
           </div>
-          <div className="flex flex-col gap-2 text-xs text-text-muted sm:items-end">
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-text-secondary">공유</span>
-              <Button type="button" variant="ghost" size="sm" aria-expanded={shareOpen} aria-controls="share-panel" onClick={() => setShareOpen((v) => !v)}>
-                {shareOpen ? '옵션 닫기' : '링크 표시'}
-              </Button>
-            </div>
-            <div id="share-panel" role="region" aria-label="공유 옵션" hidden={!shareOpen}>
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="rounded bg-surface-raised px-2 py-1">{sharePath}</code>
-                <Button type="button" variant="secondary" size="sm" onClick={copyShareLink}>
-                  {copied ? '복사 완료' : '복사'}
-                </Button>
-              </div>
-            </div>
-          </div>
+          <DirectoryShareControl
+            shareOpen={shareOpen}
+            sharePath={sharePath}
+            shareFullUrl={shareFullUrl}
+            copied={copied}
+            copyError={copyError}
+            onToggle={() => setShareOpen((v) => !v)}
+            onCopy={() => void copyShareLink()}
+          />
         </div>
         {isLoadingMembers ? (
           <LoadingMessage>목록을 불러오는 중입니다…</LoadingMessage>
@@ -361,7 +453,7 @@ function DirectoryPageInner() {
         member={selectedMember}
         open={selectedMember !== null}
         onClose={() => setSelectedMember(null)}
-        onMemberChange={setSelectedMember}
+        onMemberChange={handleMemberChange}
       />
     </div>
   );

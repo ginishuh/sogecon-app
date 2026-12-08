@@ -226,7 +226,7 @@ describe('CommentsSection — 댓글 작성 UX', () => {
 
     await waitFor(() => expect(listCommentsMock).toHaveBeenCalled());
     expect(screen.getByText('로그인하면 댓글로 이야기에 참여할 수 있습니다.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '동문 로그인' })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: '동문 로그인' })).toHaveAttribute('href', '/login?next=%2Fboard%2F1');
     expect(screen.queryByRole('textbox', { name: '댓글로 대화에 참여하기' })).not.toBeInTheDocument();
   });
 

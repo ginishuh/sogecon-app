@@ -2,7 +2,7 @@
 
 import type { Route } from 'next';
 import Link from 'next/link';
-import React, { useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
 interface DropdownItem {
   href: Route;
@@ -22,6 +22,35 @@ interface HeaderDropdownProps {
  */
 export function HeaderDropdown({ label, items, variant = 'default', align = 'left' }: HeaderDropdownProps) {
   const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!wrapperRef.current?.contains(event.target as Node | null)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [open]);
+
+  const handleBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    const nextFocused = event.relatedTarget as Node | null;
+    if (!event.currentTarget.contains(nextFocused)) {
+      setOpen(false);
+    }
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      setOpen(false);
+      buttonRef.current?.focus();
+    }
+  };
 
   const buttonClass = variant === 'admin'
     ? 'flex min-h-11 items-center gap-1 rounded-md px-2 py-2 font-kopub text-base text-brand-700 transition-colors hover:text-brand-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2'
@@ -30,15 +59,23 @@ export function HeaderDropdown({ label, items, variant = 'default', align = 'lef
   const alignClass = align === 'right' ? 'right-0' : 'left-0';
 
   return (
-    <div className="relative">
+    <div
+      ref={wrapperRef}
+      className="relative"
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
+    >
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => setOpen(!open)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen((prev) => !prev)}
         className={buttonClass}
       >
         {label}
         <svg
+          aria-hidden="true"
           className={`size-4 transition-transform ${open ? 'rotate-180' : ''}`}
           viewBox="0 0 16 16"
           fill="none"
@@ -49,11 +86,15 @@ export function HeaderDropdown({ label, items, variant = 'default', align = 'lef
         </svg>
       </button>
       {open && (
-        <div className={`absolute top-full ${alignClass} mt-1 w-44 bg-white border border-neutral-border rounded-lg shadow-lg py-1 z-50`}>
+        <div
+          id={menuId}
+          className={`absolute top-full ${alignClass} mt-1 w-44 rounded-lg border border-neutral-border bg-white py-1 shadow-lg z-50`}
+        >
           {items.map((item) => (
             <Link
               key={item.href}
               href={item.href}
+              onClick={() => setOpen(false)}
               className="flex min-h-11 items-center rounded-md px-4 py-2 font-kopub text-sm text-neutral-ink no-underline hover:bg-neutral-subtle hover:text-brand-700 hover:no-underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2"
             >
               {item.label}

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSession, type Session } from '../services/auth';
 import { ApiError } from '../lib/api';
+import { buildLoginHref, buildPathWithSearch } from '../lib/safe-next';
 
 export type AuthStatus = 'loading' | 'authorized' | 'unauthorized' | 'error';
 
@@ -50,9 +51,12 @@ export function useRequireAuth() {
   const auth = useAuth();
 
   useEffect(() => {
-    // 401/403 인증 에러일 때만 리다이렉트
+    // 401/403 인증 에러일 때만 현재 경로를 보존해 로그인 페이지로 리다이렉트
     if (auth.status === 'unauthorized') {
-      router.replace('/login');
+      const current = typeof window !== 'undefined'
+        ? buildPathWithSearch(window.location.pathname, window.location.search)
+        : '/';
+      router.replace(buildLoginHref(current));
     }
   }, [auth.status, router]);
 
@@ -60,5 +64,6 @@ export function useRequireAuth() {
     status: auth.status,
     session: auth.status === 'authorized' ? auth.data : undefined,
     error: auth.status === 'error' ? auth.error : undefined,
+    retry: auth.invalidate,
   };
 }

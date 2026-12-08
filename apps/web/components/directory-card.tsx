@@ -1,5 +1,7 @@
 import React from 'react';
+import Image from 'next/image';
 import { ArrowRight, Buildings, LockSimple, UsersThree } from '@phosphor-icons/react';
+import { resolveApiAssetUrl } from '../lib/api';
 import type { Member } from '../services/members';
 import { hasPublicDirectoryDetails, VISIBILITY_INFO } from '../lib/member-experience';
 
@@ -26,9 +28,22 @@ export default function DirectoryCard({ member, onClick }: Props) {
       aria-label={onClick ? `${member.name} 상세 정보 보기` : undefined}
     >
       <header className="flex items-start gap-4">
-        <div className="flex size-14 shrink-0 items-center justify-center rounded-full bg-neutral-subtle text-xl font-medium text-text-muted" aria-hidden="true">
-          {member.name.charAt(0)}
-        </div>
+        {member.avatar_url ? (
+          <div className="relative size-14 shrink-0 overflow-hidden rounded-full border border-neutral-border bg-neutral-subtle">
+            <Image
+              src={resolveApiAssetUrl(member.avatar_url)}
+              alt={`${member.name} 프로필 사진`}
+              fill
+              unoptimized
+              sizes="56px"
+              className="object-cover"
+            />
+          </div>
+        ) : (
+          <div className="flex size-14 shrink-0 items-center justify-center rounded-full bg-neutral-subtle text-xl font-medium text-text-muted" aria-hidden="true">
+            {member.name.charAt(0)}
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <h3 className="text-lg font-semibold text-text-primary">{member.name}</h3>

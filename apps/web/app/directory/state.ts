@@ -42,7 +42,7 @@ export const FILTER_FIELDS: Array<{
   placeholder: string;
   inputMode?: 'numeric' | 'search';
 }> = [
-  { key: 'q', label: '검색어', placeholder: '이름/이메일/회사', inputMode: 'search' },
+  { key: 'q', label: '검색어', placeholder: '이름·이메일·학번', inputMode: 'search' },
   { key: 'cohort', label: '기수', placeholder: '예: 10', inputMode: 'numeric' },
   { key: 'major', label: '전공', placeholder: '전공' },
   { key: 'company', label: '회사', placeholder: '근무지' },
@@ -124,7 +124,9 @@ type UrlSyncResult = {
   resetFilters: () => void;
   setPage: (page: number) => void;
   sharePath: string;
+  shareFullUrl: string;
   copied: boolean;
+  copyError: string | null;
   copyShareLink: () => Promise<void> | void;
 };
 
@@ -140,6 +142,7 @@ export function useDirectoryUrlSync(): UrlSyncResult {
   const lastSyncedParamsRef = useRef(searchParamsKey);
   const copyTimeoutRef = useRef<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   useEffect(() => {
     if (lastSyncedParamsRef.current === searchParamsKey) {
@@ -212,17 +215,21 @@ export function useDirectoryUrlSync(): UrlSyncResult {
 
   const copyShareLink = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      setCopied(false);
+      setCopyError('자동 복사를 지원하지 않는 환경입니다. 아래 전체 주소를 직접 선택해 복사해 주세요.');
       return;
     }
     try {
       await navigator.clipboard.writeText(shareFullUrl);
       setCopied(true);
+      setCopyError(null);
       if (copyTimeoutRef.current !== null) {
         window.clearTimeout(copyTimeoutRef.current);
       }
       copyTimeoutRef.current = window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+      setCopyError('클립보드 복사에 실패했습니다. 아래 전체 주소를 길게 눌러 직접 복사해 주세요.');
     }
   }, [shareFullUrl]);
 
@@ -242,7 +249,9 @@ export function useDirectoryUrlSync(): UrlSyncResult {
     resetFilters,
     setPage,
     sharePath,
+    shareFullUrl,
     copied,
+    copyError,
     copyShareLink,
   };
 }

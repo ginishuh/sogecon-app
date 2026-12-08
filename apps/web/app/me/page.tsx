@@ -13,7 +13,7 @@ import { ApiError } from '../../lib/api';
 import { memberApiErrorToMessage } from '../../lib/error-map';
 import { getMe, updateAvatar, updateMe, type MemberDto } from '../../services/me';
 import { ChangeRequestSection } from './change-request';
-import { MeStatusFallback } from './me-status';
+import { AccountSecuritySection, MeStatusFallback } from './me-status';
 import { ViewRequestInbox } from './view-requests';
 import { Avatar, ProfilePreview, VisibilityField } from './profile-overview';
 import {
@@ -561,6 +561,7 @@ export default function MePage() {
 
         <ViewRequestInbox />
         <ChangeRequestSection profile={profile} />
+        <AccountSecuritySection />
         <ConfirmDialog
           open={pendingConsentRedirect}
           title="동문 수첩 공개 동의가 필요해요"
@@ -569,7 +570,7 @@ export default function MePage() {
           cancelLabel="머무르기"
           onConfirm={() => {
             setPendingConsentRedirect(false);
-            router.push('/directory-consent' as Route);
+            router.push('/directory-consent?next=/me' as Route);
           }}
           onCancel={() => setPendingConsentRedirect(false)}
         />
