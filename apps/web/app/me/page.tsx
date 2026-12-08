@@ -13,15 +13,11 @@ import { ApiError } from '../../lib/api';
 import { memberApiErrorToMessage } from '../../lib/error-map';
 import { getMe, updateAvatar, updateMe, type MemberDto } from '../../services/me';
 import { ChangeRequestSection } from './change-request';
+import { EmailReauthField } from './email-reauth-field';
 import { AccountSecuritySection, MeStatusFallback } from './me-status';
 import { ViewRequestInbox } from './view-requests';
 import { Avatar, ProfilePreview, VisibilityField } from './profile-overview';
-import {
-  buildProfilePayload,
-  type ProfileErrors,
-  type ProfileForm,
-  validateProfileForm,
-} from './validation';
+import { buildProfilePayload, isEmailChanged, type ProfileErrors, type ProfileForm, validateProfileForm } from './validation';
 
 const asDisplayString = (value: string | null | undefined): string => value ?? '';
 
@@ -53,6 +49,9 @@ const saveFailureCopy = (error: unknown): { toast: string; form: string } => {
     return { toast: message, form: message };
   }
   const message = memberApiErrorToMessage(error.code, error.message);
+  if (error.code === 'login_failed') {
+    return { toast: '현재 비밀번호가 올바르지 않습니다.', form: '현재 비밀번호가 올바르지 않습니다.' };
+  }
   if (error.status === 401) {
     return { toast: message, form: '로그인이 만료되었습니다. 다시 로그인해주세요.' };
   }
@@ -262,51 +261,30 @@ function SectionToggle({
   );
 }
 
-const CONTACT_FIELDS: Array<keyof ProfileErrors> = ['email', 'birth_date', 'phone', 'addr_personal'];
-const ORGANIZATION_FIELDS: Array<keyof ProfileErrors> = [
-  'major',
-  'company',
-  'department',
-  'job_title',
-  'company_phone',
-  'addr_company',
-  'industry',
-];
+const CONTACT_FIELDS: Array<keyof ProfileErrors> = ['email', 'current_password', 'birth_date', 'phone', 'addr_personal'];
+const ORGANIZATION_FIELDS: Array<keyof ProfileErrors> = ['major', 'company', 'department', 'job_title', 'company_phone', 'addr_company', 'industry'];
 
 const hasAnyError = (errors: ProfileErrors, fields: Array<keyof ProfileErrors>) =>
   fields.some((field) => Boolean(errors[field]));
 
-const summarizeValues = (values: string[], emptyMessage: string) => {
-  const summary = values.filter(Boolean).join(' · ');
-  return summary || emptyMessage;
-};
+const summarizeValues = (values: string[], emptyMessage: string) =>
+  values.filter(Boolean).join(' · ') || emptyMessage;
 
 function ProfileFormSection({
-  draft,
-  profile,
-  errors,
-  busy,
-  onSubmit,
-  onChange,
-  visibilityHelpId,
-  formErrorId,
-  isDirty,
-  savedMessage,
+  draft, profile, errors, busy, onSubmit, onChange,
+  currentPassword, onCurrentPasswordChange,
+  visibilityHelpId, formErrorId, isDirty, savedMessage,
 }: {
-  draft: ProfileForm;
-  profile: MemberDto;
-  errors: ProfileErrors;
-  busy: boolean;
+  draft: ProfileForm; profile: MemberDto; errors: ProfileErrors; busy: boolean;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   onChange: <K extends keyof ProfileForm>(field: K, value: ProfileForm[K]) => void;
-  visibilityHelpId: string;
-  formErrorId: string;
-  isDirty: boolean;
-  savedMessage: string | null;
+  currentPassword: string; onCurrentPasswordChange: (value: string) => void;
+  visibilityHelpId: string; formErrorId: string; isDirty: boolean; savedMessage: string | null;
 }) {
   const [openSection, setOpenSection] = useState<'contact' | 'organization' | null>(null);
   const contactHasError = hasAnyError(errors, CONTACT_FIELDS);
   const organizationHasError = hasAnyError(errors, ORGANIZATION_FIELDS);
+  const emailChanged = isEmailChanged(draft.email, profile.email ?? null);
 
   useEffect(() => {
     if (contactHasError) setOpenSection('contact');
@@ -345,6 +323,9 @@ function ProfileFormSection({
         <div id="profile-contact-fields" hidden={openSection !== 'contact'} className="grid gap-4 border-t border-neutral-border py-5 sm:grid-cols-2">
           <TextField field="email" label="이메일" draft={draft} errors={errors} onChange={onChange} type="email" inputMode="email" autoComplete="email" />
           <TextField field="phone" label="휴대전화(선택)" draft={draft} errors={errors} onChange={onChange} placeholder="010-1234-5678" type="tel" inputMode="tel" autoComplete="tel" />
+          {emailChanged ? (
+            <EmailReauthField value={currentPassword} error={errors.current_password} onChange={onCurrentPasswordChange} />
+          ) : null}
           <TextField field="birth_date" label="생일(선택)" draft={draft} errors={errors} onChange={onChange} placeholder="YYYY-MM-DD 또는 19900101" inputMode="numeric" autoComplete="bday" />
           <CheckboxField checked={draft.birth_lunar} onChange={(next) => onChange('birth_lunar', next)} />
           <div className="sm:col-span-2">
@@ -391,6 +372,7 @@ export default function MePage() {
   const toast = useToast();
   const [me, setMe] = useState<MemberDto | null>(null);
   const [form, setForm] = useState<ProfileForm | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
   const [errors, setErrors] = useState<ProfileErrors>({});
   const [busy, setBusy] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -440,12 +422,23 @@ export default function MePage() {
     });
   };
 
+  const handleCurrentPasswordChange = (value: string) => {
+    setCurrentPassword(value);
+    setErrors((previous) => {
+      if (!previous.current_password && !previous.form) return previous;
+      const next = { ...previous };
+      delete next.current_password;
+      delete next.form;
+      return next;
+    });
+  };
+
   const savedEmail = me?.email ?? null;
 
   const onSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form) return;
-    const validation = validateProfileForm(form);
+    const validation = validateProfileForm(form, savedEmail, currentPassword);
     if (Object.keys(validation).length > 0) {
       setErrors(validation);
       setSavedMessage(null);
@@ -458,9 +451,10 @@ export default function MePage() {
         setPendingConsentRedirect(true);
         return;
       }
-      const updated = await updateMe(buildProfilePayload(form, savedEmail));
+      const updated = await updateMe(buildProfilePayload(form, savedEmail, currentPassword));
       setMe(updated);
       setForm(toFormState(updated));
+      setCurrentPassword('');
       setErrors({});
       const message = '변경사항을 저장했습니다. 동문 수첩에는 선택한 공개 범위에 따라 표시됩니다.';
       setSavedMessage(message);
@@ -556,16 +550,11 @@ export default function MePage() {
         </section>
 
         <ProfileFormSection
-          draft={draft}
-          profile={profile}
-          errors={errors}
-          busy={busy}
-          onSubmit={onSave}
-          onChange={handleChange}
-          visibilityHelpId="profile-visibility-help"
-          formErrorId="profile-form-error"
-          isDirty={isDirty}
-          savedMessage={savedMessage}
+          draft={draft} profile={profile} errors={errors} busy={busy}
+          onSubmit={onSave} onChange={handleChange}
+          currentPassword={currentPassword} onCurrentPasswordChange={handleCurrentPasswordChange}
+          visibilityHelpId="profile-visibility-help" formErrorId="profile-form-error"
+          isDirty={isDirty} savedMessage={savedMessage}
         />
 
         <ViewRequestInbox />

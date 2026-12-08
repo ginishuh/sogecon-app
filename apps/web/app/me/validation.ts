@@ -17,12 +17,14 @@ export type ProfileForm = {
 };
 
 export type ProfileErrors = Partial<Record<keyof ProfileForm, string>> & {
+  current_password?: string;
   form?: string;
 };
 
 export type ProfilePayload = {
   /** 고치지 않은 이메일은 보내지 않는다(열어 둔 화면의 옛 주소로 덮지 않게). */
   email?: string | null;
+  current_password?: string;
   major: string | null;
   visibility: ProfileVisibility;
   birth_date: string | null;
@@ -91,13 +93,50 @@ function isValidIsoDate(value: string): boolean {
   );
 }
 
-export function validateProfileForm(form: ProfileForm): ProfileErrors {
-  const errors: ProfileErrors = {};
+export function isEmailChanged(email: string, savedEmail?: string | null): boolean {
+  if (savedEmail === undefined) return false;
+  return email.trim().toLowerCase() !== (savedEmail ?? '').trim().toLowerCase();
+}
 
-  const email = form.email.trim();
+function validateEmailFields(
+  errors: ProfileErrors,
+  emailRaw: string,
+  savedEmail?: string | null,
+  currentPassword?: string,
+) {
+  const email = emailRaw.trim();
+  const emailChanged = isEmailChanged(emailRaw, savedEmail);
+  if (emailChanged && !email) {
+    errors.email = '이메일은 비워둘 수 없습니다.';
+    return;
+  }
   if (email && !EMAIL_PATTERN.test(email)) {
     errors.email = '올바른 이메일 형식을 입력해주세요.';
+    return;
   }
+  if (emailChanged && email && !(currentPassword ?? '')) {
+    errors.current_password = '이메일을 변경하려면 현재 비밀번호를 입력해 주세요.';
+  }
+}
+
+function validateLengthFields(errors: ProfileErrors, form: ProfileForm) {
+  for (const key of Object.keys(LENGTH_RULES) as Array<keyof typeof LENGTH_RULES>) {
+    const value = form[key].trim();
+    if (!value) continue;
+    const { min, max, message } = LENGTH_RULES[key];
+    if (value.length < min || value.length > max) {
+      errors[key] = message;
+    }
+  }
+}
+
+export function validateProfileForm(
+  form: ProfileForm,
+  savedEmail?: string | null,
+  currentPassword?: string,
+): ProfileErrors {
+  const errors: ProfileErrors = {};
+  validateEmailFields(errors, form.email, savedEmail, currentPassword);
 
   const birthDate = normalizeBirthDate(form.birth_date);
   if (birthDate && !isValidIsoDate(birthDate)) {
@@ -114,19 +153,7 @@ export function validateProfileForm(form: ProfileForm): ProfileErrors {
     errors.company_phone = PHONE_ERROR;
   }
 
-  (Object.keys(LENGTH_RULES) as Array<keyof typeof LENGTH_RULES>).forEach(
-    (key) => {
-      const value = form[key].trim();
-      if (!value) return;
-      const rule = LENGTH_RULES[key];
-      const { min, max, message } = rule;
-      const length = value.length;
-      if (length < min || length > max) {
-        errors[key] = message;
-      }
-    }
-  );
-
+  validateLengthFields(errors, form);
   return errors;
 }
 
@@ -138,11 +165,13 @@ const optional = (value: string): string | null => {
 export function buildProfilePayload(
   form: ProfileForm,
   savedEmail?: string | null,
+  currentPassword?: string,
 ): ProfilePayload {
   const email = optional(form.email);
-  const emailTouched = savedEmail === undefined || email !== optional(savedEmail ?? '');
+  const emailTouched = savedEmail === undefined || isEmailChanged(form.email, savedEmail);
   return {
     ...(emailTouched ? { email } : {}),
+    ...(emailTouched && currentPassword ? { current_password: currentPassword } : {}),
     major: optional(form.major),
     visibility: form.visibility,
     birth_date: normalizeBirthDate(form.birth_date),

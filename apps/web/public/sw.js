@@ -37,6 +37,30 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(Promise.resolve(cleanup).then(() => self.clients.claim()));
 });
 
+/**
+ * 푸시 알림 클릭 대상 URL을 same-origin 내부 경로(/...)로 제한한다.
+ * 외부 URL, 프로토콜 상대 URL(//...), 백슬래시, 제어문자는 차단한다.
+ */
+function parseSafeNotificationUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return null;
+  }
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed, self.location.origin);
+    if (parsed.origin !== self.location.origin || parsed.pathname.startsWith('//')) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 // 푸시 수신 핸들러: 서버에서 전달한 JSON {title, body, url?}
 self.addEventListener('push', (event) => {
   let payload = { title: '알림', body: '', url: undefined };
@@ -49,18 +73,22 @@ self.addEventListener('push', (event) => {
     // ignore malformed payload
   }
   const title = payload.title || '알림';
+  const parsedUrl = parseSafeNotificationUrl(payload.url);
+  const safePath = parsedUrl ? `${parsedUrl.pathname}${parsedUrl.search}${parsedUrl.hash}` : undefined;
   const options = {
     body: payload.body || '',
-    data: { url: payload.url }
+    data: { url: safePath }
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
-// 클릭 시 포커스/열기
+// 클릭 시 포커스/열기 (same-origin 검증된 절대 href로만 이동)
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = event.notification.data && event.notification.data.url;
-  if (!url) return;
+  const rawUrl = event.notification.data && event.notification.data.url;
+  const parsedUrl = parseSafeNotificationUrl(rawUrl);
+  if (!parsedUrl) return;
+  const url = parsedUrl.href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
