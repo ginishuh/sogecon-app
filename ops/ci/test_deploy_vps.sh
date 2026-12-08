@@ -216,4 +216,29 @@ if HEALTH_TIMEOUT=5s \
 fi
 grep -qF 'HEALTH_TIMEOUT must be a positive integer' "$TMP_DIR/invalid-timeout.out"
 
+# Non-login SSH shells may omit ~/.local/bin from PATH; deploy-vps.sh should still
+# discover an executable $HOME/.local/bin/sentry without leaking the token.
+FAKE_HOME="$TMP_DIR/fake-home"
+DOCKER_ONLY_BIN="$TMP_DIR/docker-only-bin"
+mkdir -p "$FAKE_HOME/.local/bin" "$DOCKER_ONLY_BIN"
+cp "$FAKE_BIN/docker" "$DOCKER_ONLY_BIN/docker"
+cp "$FAKE_BIN/sentry" "$FAKE_HOME/.local/bin/sentry"
+: >"$FAKE_DOCKER_LOG"
+HOME="$FAKE_HOME" \
+PATH="$DOCKER_ONLY_BIN:/usr/bin:/bin" \
+FAKE_SENTRY_TOKEN="$SENTRY_TOKEN" \
+PNPM_VERSION=10.17.1 \
+  bash "$ROOT/scripts/deploy-vps.sh" \
+  --tag d6-contract-local-bin \
+  --local-build \
+  --skip-migrate \
+  --env "$API_ENV" \
+  --web-env "$WEB_ENV" \
+  --uploads "$TMP_DIR/local-bin-uploads" >"$TMP_DIR/local-bin.out" 2>&1
+grep -qF -- '--secret id=sentry_auth_token,env=SENTRY_AUTH_TOKEN' "$FAKE_DOCKER_LOG"
+if grep -qF -- "$SENTRY_TOKEN" "$FAKE_DOCKER_LOG" "$TMP_DIR/local-bin.out"; then
+  echo 'sentry CLI token from ~/.local/bin leaked into Docker arguments or deploy output' >&2
+  exit 1
+fi
+
 echo 'deploy-vps command contract: PASS'

@@ -115,10 +115,24 @@ extract_web_build_env() {
 
 # Web 소스맵 업로드는 빌드 호스트에 로그인된 sentry CLI 토큰을 쓴다(wastelite-suite와 같은 방식).
 # 로그인 토큰은 만료가 짧아 빌드마다 갱신한 값을 메모리로만 받고 파일·로그에 남기지 않는다.
+# 비로그인 SSH 셸에서는 ~/.local/bin 이 PATH에 없을 수 있어 기본 사용자 경로도 함께 확인한다.
+sentry_cli_bin() {
+  if command -v sentry >/dev/null 2>&1; then
+    command -v sentry
+    return 0
+  fi
+  if [[ -n "${HOME:-}" && -x "${HOME}/.local/bin/sentry" ]]; then
+    printf '%s\n' "${HOME}/.local/bin/sentry"
+    return 0
+  fi
+  return 1
+}
+
 sentry_cli_auth_token() {
-  command -v sentry >/dev/null 2>&1 || return 0
-  sentry auth refresh >/dev/null 2>&1 || true
-  sentry auth token 2>/dev/null || true
+  local sentry_bin
+  sentry_bin=$(sentry_cli_bin) || return 0
+  "$sentry_bin" auth refresh >/dev/null 2>&1 || true
+  "$sentry_bin" auth token 2>/dev/null || true
 }
 
 if [[ -z "$TAG" ]]; then
