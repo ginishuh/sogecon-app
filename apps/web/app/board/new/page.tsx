@@ -20,6 +20,21 @@ const BOARD_CATEGORY_OPTIONS = [
   { value: 'congrats', label: '경조사' },
 ] as const;
 
+function getSubmitButtonLabel(isSubmitting: boolean, isImageUploading: boolean): string {
+  if (isSubmitting) return '등록하는 중…';
+  if (isImageUploading) return '이미지 업로드 중…';
+  return '게시글 등록하기';
+}
+
+function isBoardFormReady(
+  title: string,
+  content: string,
+  isSubmitting: boolean,
+  isImageUploading: boolean,
+): boolean {
+  return !isSubmitting && !isImageUploading && Boolean(title.trim()) && Boolean(content.trim());
+}
+
 export default function BoardNewPage() {
   const { status } = useAuth();
   const router = useRouter();
@@ -28,6 +43,7 @@ export default function BoardNewPage() {
   const [content, setContent] = useState('');
   const [category, setCategory] = useState<(typeof BOARD_CATEGORY_OPTIONS)[number]['value']>('discussion');
   const [coverImage, setCoverImage] = useState<string | null>(null);
+  const [isImageUploading, setIsImageUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const uploadLifecycle = useUploadLifecycle([]);
@@ -71,10 +87,11 @@ export default function BoardNewPage() {
   });
 
   const isSubmitting = mutate.isPending;
-  const isDisabled = isSubmitting || !title.trim() || !content.trim();
+  const canSubmit = isBoardFormReady(title, content, isSubmitting, isImageUploading);
+  const isDisabled = !canSubmit;
 
   const handleSubmit = useCallback(async () => {
-    if (isSubmitting || !title.trim() || !content.trim()) return;
+    if (!canSubmit) return;
     try {
       await mutate.mutateAsync();
       uploadLifecycle.finalizeSuccessfulSubmit();
@@ -86,7 +103,7 @@ export default function BoardNewPage() {
     } catch {
       // onError에서 처리
     }
-  }, [content, isSubmitting, mutate, queryClient, router, title, uploadLifecycle]);
+  }, [canSubmit, mutate, queryClient, router, uploadLifecycle]);
 
   const categoryInfo = getBoardCategoryInfo(category);
 
@@ -180,8 +197,14 @@ export default function BoardNewPage() {
             }}
             onRemove={() => setCoverImage(null)}
             onBeforeRemove={handleBeforeRemove}
+            onUploadingChange={setIsImageUploading}
             disabled={isSubmitting}
           />
+          {isImageUploading ? (
+            <p role="status" aria-live="polite" className="text-xs text-text-muted">
+              이미지 업로드가 끝난 뒤 게시글을 등록할 수 있어요.
+            </p>
+          ) : null}
         </div>
         <label className="block text-sm text-text-secondary">
           내용
@@ -201,9 +224,9 @@ export default function BoardNewPage() {
           type="submit"
           className="min-h-11 rounded bg-brand-700 px-5 text-sm font-medium text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:opacity-40"
           disabled={isDisabled}
-          aria-busy={isSubmitting}
+          aria-busy={isSubmitting || isImageUploading}
         >
-          {isSubmitting ? '등록하는 중…' : '게시글 등록하기'}
+          {getSubmitButtonLabel(isSubmitting, isImageUploading)}
         </button>
         {error ? <p role="alert" aria-live="polite" className="text-sm text-state-error">{error}</p> : null}
         {imageError ? <p role="alert" aria-live="polite" className="text-sm text-state-error">{imageError}</p> : null}

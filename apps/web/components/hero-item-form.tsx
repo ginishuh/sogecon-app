@@ -140,6 +140,7 @@ type HeroItemFormFieldsProps = {
   form: HeroItemFormData;
   setForm: Dispatch<SetStateAction<HeroItemFormData>>;
   isPending: boolean;
+  isImageUploading: boolean;
   targetIdOk: boolean;
   canSubmit: boolean;
   error: string | null;
@@ -151,12 +152,14 @@ type HeroItemFormFieldsProps = {
   onCancelClick: () => void;
   onImageUpload: (url: string) => void;
   onImageRemove: () => void;
+  onImageUploadingChange: (uploading: boolean) => void;
 };
 
 function HeroItemFormFields({
   form,
   setForm,
   isPending,
+  isImageUploading,
   targetIdOk,
   canSubmit,
   error,
@@ -168,6 +171,7 @@ function HeroItemFormFields({
   onCancelClick,
   onImageUpload,
   onImageRemove,
+  onImageUploadingChange,
 }: HeroItemFormFieldsProps) {
   return (
     <>
@@ -275,6 +279,7 @@ function HeroItemFormFields({
           onUpload={onImageUpload}
           onRemove={onImageRemove}
           onBeforeRemove={onBeforeRemove}
+          onUploadingChange={onImageUploadingChange}
           disabled={isPending}
         />
         <p className="text-xs text-text-muted">
@@ -301,8 +306,9 @@ function HeroItemFormFields({
           variant="primary"
           disabled={!canSubmit}
           loading={isPending}
+          aria-busy={isPending || isImageUploading}
         >
-          {isPending ? loadingLabel : submitLabel}
+          {isPending ? loadingLabel : isImageUploading ? '이미지 업로드 중…' : submitLabel}
         </Button>
       </div>
     </>
@@ -321,6 +327,7 @@ export function HeroItemForm({
 }: HeroItemFormProps) {
   const [form, setForm] = useState<HeroItemFormData>(() => toInitial(initialData));
   const [imageError, setImageError] = useState<string | null>(null);
+  const [isImageUploading, setIsImageUploading] = useState(false);
   const hydratedIdRef = useRef<number | null>(initialData?.id ?? null);
   const initialImageUrls = useMemo(
     () => collectImageUrls(toInitial(initialData).image_override, []),
@@ -373,7 +380,7 @@ export function HeroItemForm({
   }, [initialData]);
 
   const targetIdOk = form.target_id > 0;
-  const canSubmit = !isPending && targetIdOk;
+  const canSubmit = !isPending && !isImageUploading && targetIdOk;
 
   return (
     <form
@@ -393,6 +400,7 @@ export function HeroItemForm({
         form={form}
         setForm={setForm}
         isPending={isPending}
+        isImageUploading={isImageUploading}
         targetIdOk={targetIdOk}
         canSubmit={canSubmit}
         error={error}
@@ -406,6 +414,7 @@ export function HeroItemForm({
         }}
         onImageUpload={handleImageUpload}
         onImageRemove={handleImageRemove}
+        onImageUploadingChange={setIsImageUploading}
       />
     </form>
   );

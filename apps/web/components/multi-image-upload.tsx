@@ -8,10 +8,10 @@
  * - 이미지 순서 변경 (드래그) - 향후 구현
  */
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../lib/api';
-import { uploadImage } from '../services/uploads';
+import { deleteUpload, filenameFromUploadUrl, uploadImage } from '../services/uploads';
 
 export type MultiImageUploadProps = {
   /** 메인(커버) 이미지 URL */
@@ -26,6 +26,8 @@ export type MultiImageUploadProps = {
   onUploaded?: (url: string) => void;
   /** 제거 전 서버 삭제 처리. false면 UI 제거를 취소한다. */
   onBeforeRemove?: (url: string) => Promise<boolean>;
+  /** 업로드 진행 상태 변경 콜백 */
+  onUploadingChange?: (uploading: boolean) => void;
   /** 비활성화 */
   disabled?: boolean;
   /** 최대 이미지 개수 */
@@ -44,6 +46,33 @@ function validateFile(file: File): string | null {
     return `파일 크기가 ${MAX_SIZE_MB}MB를 초과했습니다.`;
   }
   return null;
+}
+
+function getUploadErrorMessage(err: unknown): string {
+  const base =
+    err instanceof ApiError && err.message
+      ? err.message
+      : '업로드 중 오류가 발생했습니다.';
+  return `${base} 다시 시도하거나 사진 없이 진행할 수 있습니다.`;
+}
+
+function cleanupOrphanUpload(url: string): void {
+  const filename = filenameFromUploadUrl(url);
+  if (!filename) return;
+  void deleteUpload(filename).catch(() => {
+    // 이탈 후 정리는 best-effort로 처리한다.
+  });
+}
+
+function applyUploadedUrl(
+  newUrl: string,
+  coverImage: string | null,
+  images: string[],
+): { nextCover: string | null; nextImages: string[]; updateCover: boolean } {
+  if (!coverImage && images.length === 0) {
+    return { nextCover: newUrl, nextImages: [newUrl], updateCover: true };
+  }
+  return { nextCover: coverImage, nextImages: [...images, newUrl], updateCover: false };
 }
 
 /** 개별 이미지 썸네일 */
@@ -255,11 +284,50 @@ export function MultiImageUpload({
   onImagesChange,
   onUploaded,
   onBeforeRemove,
+  onUploadingChange,
   disabled = false,
   maxImages = 10,
 }: MultiImageUploadProps) {
   const [isUploading, setIsUploading] = useState(false);
+  const [removingCount, setRemovingCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const coverImageRef = useRef(coverImage);
+  const imagesRef = useRef(images);
+  const pendingOpsRef = useRef(0);
+  const onUploadingChangeRef = useRef(onUploadingChange);
+
+  const beginOperation = useCallback(() => {
+    pendingOpsRef.current += 1;
+    if (pendingOpsRef.current === 1) {
+      onUploadingChangeRef.current?.(true);
+    }
+  }, []);
+
+  const endOperation = useCallback(() => {
+    pendingOpsRef.current = Math.max(0, pendingOpsRef.current - 1);
+    if (pendingOpsRef.current === 0) {
+      onUploadingChangeRef.current?.(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    coverImageRef.current = coverImage;
+    imagesRef.current = images;
+  }, [coverImage, images]);
+
+  useEffect(() => {
+    onUploadingChangeRef.current = onUploadingChange;
+  }, [onUploadingChange]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      pendingOpsRef.current = 0;
+      onUploadingChangeRef.current?.(false);
+    };
+  }, []);
 
   // 모든 이미지 (커버 + 추가 이미지)
   const allImages = coverImage ? [coverImage, ...images.filter((img) => img !== coverImage)] : images;
@@ -275,34 +343,40 @@ export function MultiImageUpload({
 
       setError(null);
       setIsUploading(true);
+      beginOperation();
 
       try {
         const result = await uploadImage(file);
+        if (!mountedRef.current) {
+          cleanupOrphanUpload(result.url);
+          return;
+        }
         const newUrl = result.url;
         onUploaded?.(newUrl);
-
-        // 첫 번째 이미지는 자동으로 커버로 설정
-        if (!coverImage && images.length === 0) {
-          onCoverChange(newUrl);
-          onImagesChange([newUrl]);
-        } else {
-          onImagesChange([...images, newUrl]);
+        const applied = applyUploadedUrl(newUrl, coverImageRef.current, imagesRef.current);
+        imagesRef.current = applied.nextImages;
+        if (applied.updateCover) {
+          coverImageRef.current = applied.nextCover;
+          onCoverChange(applied.nextCover);
         }
+        onImagesChange(applied.nextImages);
       } catch (err) {
-        if (err instanceof ApiError) {
-          setError(err.message || '업로드 중 오류가 발생했습니다.');
-        } else {
-          setError('알 수 없는 오류가 발생했습니다.');
+        if (mountedRef.current) {
+          setError(getUploadErrorMessage(err));
         }
       } finally {
-        setIsUploading(false);
+        if (mountedRef.current) {
+          setIsUploading(false);
+        }
+        endOperation();
       }
     },
-    [coverImage, images, onCoverChange, onImagesChange, onUploaded],
+    [beginOperation, endOperation, onCoverChange, onImagesChange, onUploaded],
   );
 
   const handleSetMain = useCallback(
     (url: string) => {
+      coverImageRef.current = url;
       onCoverChange(url);
     },
     [onCoverChange],
@@ -310,24 +384,37 @@ export function MultiImageUpload({
 
   const handleRemove = useCallback(
     async (url: string) => {
-      if (onBeforeRemove) {
-        const allowed = await onBeforeRemove(url);
-        if (!allowed) {
-          return;
-        }
+      beginOperation();
+      if (mountedRef.current) {
+        setRemovingCount((count) => count + 1);
       }
+      try {
+        if (onBeforeRemove) {
+          const allowed = await onBeforeRemove(url);
+          if (!allowed || !mountedRef.current) {
+            return;
+          }
+        }
 
-      const newImages = images.filter((img) => img !== url);
-      onImagesChange(newImages);
+        const newImages = imagesRef.current.filter((img) => img !== url);
+        imagesRef.current = newImages;
+        onImagesChange(newImages);
 
-      // 커버 이미지를 삭제한 경우
-      if (coverImage === url) {
-        // 남은 이미지 중 첫 번째를 커버로
-        const nextCover = newImages[0] ?? null;
-        onCoverChange(nextCover);
+        // 커버 이미지를 삭제한 경우
+        if (coverImageRef.current === url) {
+          // 남은 이미지 중 첫 번째를 커버로
+          const nextCover = newImages[0] ?? null;
+          coverImageRef.current = nextCover;
+          onCoverChange(nextCover);
+        }
+      } finally {
+        if (mountedRef.current) {
+          setRemovingCount((count) => Math.max(0, count - 1));
+        }
+        endOperation();
       }
     },
-    [coverImage, images, onCoverChange, onImagesChange, onBeforeRemove],
+    [beginOperation, endOperation, onCoverChange, onImagesChange, onBeforeRemove],
   );
 
   return (
@@ -351,7 +438,7 @@ export function MultiImageUpload({
             isMain={url === coverImage}
             onSetMain={() => handleSetMain(url)}
             onRemove={() => handleRemove(url)}
-            disabled={disabled}
+            disabled={disabled || removingCount > 0}
           />
         ))}
         {remainingSlots > 0 && (

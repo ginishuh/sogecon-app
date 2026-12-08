@@ -8,10 +8,10 @@
  * - 로딩/에러 상태 처리
  */
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../lib/api';
-import { uploadImage } from '../services/uploads';
+import { deleteUpload, filenameFromUploadUrl, uploadImage } from '../services/uploads';
 
 export type ImageUploadProps = {
   /** 업로드 완료 시 URL 전달 */
@@ -22,6 +22,8 @@ export type ImageUploadProps = {
   onRemove?: () => void;
   /** 제거 전 서버 삭제 처리. false면 UI 제거를 취소한다. */
   onBeforeRemove?: (url: string) => Promise<boolean>;
+  /** 업로드 진행 상태 변경 콜백 */
+  onUploadingChange?: (uploading: boolean) => void;
   /** 비활성화 */
   disabled?: boolean;
   /** 추가 클래스 */
@@ -40,6 +42,22 @@ function validateFile(file: File): string | null {
     return `파일 크기가 ${MAX_SIZE_MB}MB를 초과했습니다.`;
   }
   return null;
+}
+
+function cleanupOrphanUpload(url: string): void {
+  const filename = filenameFromUploadUrl(url);
+  if (!filename) return;
+  void deleteUpload(filename).catch(() => {
+    // 이탈 후 정리는 best-effort로 처리한다.
+  });
+}
+
+function formatUploadFailure(err: unknown): string {
+  const base =
+    err instanceof ApiError && err.message
+      ? err.message
+      : '업로드 중 오류가 발생했습니다.';
+  return `${base} 다시 시도하거나 사진 없이 진행할 수 있습니다.`;
 }
 
 /** 이미지 미리보기 컴포넌트 */
@@ -150,6 +168,7 @@ export function ImageUpload({
   value,
   onRemove,
   onBeforeRemove,
+  onUploadingChange,
   disabled = false,
   className = '',
 }: ImageUploadProps) {
@@ -157,6 +176,20 @@ export function ImageUpload({
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const onUploadingChangeRef = useRef(onUploadingChange);
+
+  useEffect(() => {
+    onUploadingChangeRef.current = onUploadingChange;
+  }, [onUploadingChange]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      onUploadingChangeRef.current?.(false);
+    };
+  }, []);
 
   const handleUpload = useCallback(
     async (file: File) => {
@@ -168,18 +201,24 @@ export function ImageUpload({
 
       setError(null);
       setIsUploading(true);
+      onUploadingChangeRef.current?.(true);
 
       try {
         const result = await uploadImage(file);
+        if (!mountedRef.current) {
+          cleanupOrphanUpload(result.url);
+          return;
+        }
         onUpload(result.url);
       } catch (err) {
-        if (err instanceof ApiError) {
-          setError(err.message || '업로드 중 오류가 발생했습니다.');
-        } else {
-          setError('알 수 없는 오류가 발생했습니다.');
+        if (mountedRef.current) {
+          setError(formatUploadFailure(err));
         }
       } finally {
-        setIsUploading(false);
+        if (mountedRef.current) {
+          setIsUploading(false);
+        }
+        onUploadingChangeRef.current?.(false);
       }
     },
     [onUpload],

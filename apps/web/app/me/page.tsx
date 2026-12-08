@@ -6,12 +6,14 @@ import { useRouter } from 'next/navigation';
 import type { Route } from 'next';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Button from '../../components/ui/button';
+import { ConfirmDialog } from '../../components/confirm-dialog';
 import { useToast } from '../../components/toast';
 import { useAuth } from '../../hooks/useAuth';
 import { ApiError } from '../../lib/api';
 import { memberApiErrorToMessage } from '../../lib/error-map';
 import { getMe, updateAvatar, updateMe, type MemberDto } from '../../services/me';
 import { ChangeRequestSection } from './change-request';
+import { MeStatusFallback } from './me-status';
 import { ViewRequestInbox } from './view-requests';
 import { Avatar, ProfilePreview, VisibilityField } from './profile-overview';
 import {
@@ -383,6 +385,7 @@ export default function MePage() {
   const [errors, setErrors] = useState<ProfileErrors>({});
   const [busy, setBusy] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [pendingConsentRedirect, setPendingConsentRedirect] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -414,7 +417,7 @@ export default function MePage() {
 
   const handleChange = <K extends keyof ProfileForm>(field: K, value: ProfileForm[K]) => {
     if (field === 'visibility' && isOpenVisibility(value) && !me?.directory_consent_at) {
-      router.push('/directory-consent' as Route);
+      setPendingConsentRedirect(true);
       return;
     }
     setForm((previous) => (previous ? { ...previous, [field]: value } : previous));
@@ -443,7 +446,7 @@ export default function MePage() {
     setBusy(true);
     try {
       if (isOpenVisibility(form.visibility) && !me?.directory_consent_at) {
-        router.push('/directory-consent' as Route);
+        setPendingConsentRedirect(true);
         return;
       }
       const updated = await updateMe(buildProfilePayload(form, savedEmail));
@@ -455,7 +458,7 @@ export default function MePage() {
       toast.show('변경사항을 저장했습니다.', { type: 'success' });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'directory_consent_required') {
-        router.push('/directory-consent' as Route);
+        setPendingConsentRedirect(true);
         return;
       }
       const copy = saveFailureCopy(error);
@@ -481,8 +484,8 @@ export default function MePage() {
       const payload = new FormData();
       payload.append('avatar', file);
       const updated = await updateAvatar(payload);
-      setMe(updated);
-      setForm(toFormState(updated));
+      // 아바타 업로드는 즉시 저장되므로 작성 중인 텍스트·공개범위 초안(form)은 유지한다.
+      setMe((previous) => (previous ? { ...previous, avatar_url: updated.avatar_url } : updated));
       setErrors((previous) => {
         const next = { ...previous };
         delete next.form;
@@ -510,20 +513,25 @@ export default function MePage() {
   })();
 
   let body: ReactNode;
-  if (informationStatus === 'loading') {
-    body = <p className="text-sm text-text-muted">로딩 중…</p>;
-  } else if (informationStatus === 'unauthorized') {
-    body = <p className="text-sm text-text-muted">로그인 후 이용하세요.</p>;
-  } else if (informationStatus === 'auth-error') {
-    body = <div role="alert" className="space-y-3 rounded-xl bg-state-error-subtle p-4 text-sm text-state-error"><p>로그인 상태를 확인하지 못했습니다.</p><Button variant="secondary" onClick={() => void retryAuth()}>다시 확인하기</Button></div>;
-  } else if (informationStatus === 'fetching') {
-    body = <p className="text-sm text-text-muted">정보를 불러오는 중…</p>;
-  } else if (informationStatus === 'error') {
-    body = <div role="alert" className="space-y-3 rounded-xl bg-state-error-subtle p-4 text-sm text-state-error"><p>{errors.form}</p><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => { setErrors({}); setReloadKey((value) => value + 1); }}>다시 불러오기</Button><Link href="/support/contact" className="text-link inline-flex min-h-11 items-center">사무국에 문의하기</Link></div></div>;
+  if (informationStatus !== 'ready') {
+    body = (
+      <MeStatusFallback
+        status={informationStatus}
+        errorMessage={errors.form}
+        onRetryAuth={() => void retryAuth()}
+        onReload={() => {
+          setErrors({});
+          setReloadKey((value) => value + 1);
+        }}
+      />
+    );
   } else {
     const draft = form as ProfileForm;
     const profile = me as MemberDto;
     const isDirty = JSON.stringify(draft) !== JSON.stringify(toFormState(profile));
+    const consentDialogDescription = isDirty
+      ? '공개 범위를 넓히려면 동문 수첩 공개 동의 화면으로 이동해야 합니다.\n지금 이동하면 저장하지 않은 변경사항이 사라집니다. 먼저 저장하거나 이동 여부를 선택해 주세요.'
+      : '동문 수첩에 정보를 공개하려면 먼저 공개 동의가 필요합니다.\n동의 화면으로 이동할까요?';
     body = (
       <div className="space-y-6 sm:space-y-8">
         <section aria-labelledby="profile-identity-title" className="grid grid-cols-[auto_1fr] items-center gap-4 border-b border-neutral-border pb-6 sm:gap-5 sm:pb-8">
@@ -553,6 +561,18 @@ export default function MePage() {
 
         <ViewRequestInbox />
         <ChangeRequestSection profile={profile} />
+        <ConfirmDialog
+          open={pendingConsentRedirect}
+          title="동문 수첩 공개 동의가 필요해요"
+          description={consentDialogDescription}
+          confirmLabel="동의 화면으로 이동"
+          cancelLabel="머무르기"
+          onConfirm={() => {
+            setPendingConsentRedirect(false);
+            router.push('/directory-consent' as Route);
+          }}
+          onCancel={() => setPendingConsentRedirect(false)}
+        />
       </div>
     );
   }
