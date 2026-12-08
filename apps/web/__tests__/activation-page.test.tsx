@@ -67,6 +67,36 @@ describe('첫 로그인 설정 화면', () => {
     replaceState.mockRestore();
   });
 
+  it('replaceState로 URL에서 token이 제거되어도 링크로 불러온 비밀번호 설정 폼을 유지한다', async () => {
+    activationToken = 'signed-link-token';
+    window.history.replaceState({}, '', '/activate?token=signed-link-token');
+    activateMock.mockResolvedValueOnce({ ok: 'true' });
+
+    const { rerender } = render(<ActivatePage />);
+
+    // Next.js App Router는 history.replaceState 이후 useSearchParams를 새 URL 쿼리로 갱신한다.
+    activationToken = '';
+    rerender(<ActivatePage />);
+
+    expect(screen.getByText('안내 링크에서 코드를 불러왔습니다.')).toBeInTheDocument();
+    expect(screen.queryByText('안내 링크를 받으셨나요?')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('새 비밀번호'), {
+      target: { value: 'safe-password' },
+    });
+    fireEvent.change(screen.getByLabelText('새 비밀번호 확인'), {
+      target: { value: 'safe-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '비밀번호 만들기 완료' }));
+
+    await waitFor(() => {
+      expect(activateMock).toHaveBeenCalledWith({
+        token: 'signed-link-token',
+        password: 'safe-password',
+      });
+    });
+  });
+
   it('만료된 링크는 사무국 문의 행동을 제공한다', async () => {
     activationToken = 'expired-token';
     activateMock.mockRejectedValueOnce(

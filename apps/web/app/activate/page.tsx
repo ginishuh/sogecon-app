@@ -199,20 +199,23 @@ function ActivateForm() {
   const params = useSearchParams();
   const linkedToken = params.get('token') ?? '';
   const [token, setToken] = useState(linkedToken);
+  const [hasLinkedToken, setHasLinkedToken] = useState(linkedToken.length > 0);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [manualEntry, setManualEntry] = useState(false);
   const codeInputRef = useRef<HTMLInputElement | null>(null);
-  const hasLinkedToken = linkedToken.length > 0;
 
   useEffect(() => {
-    if (!hasLinkedToken) return;
+    if (!linkedToken) return;
+    setToken(linkedToken);
+    setHasLinkedToken(true);
     const url = new URL(window.location.href);
+    if (!url.searchParams.has('token')) return;
     url.searchParams.delete('token');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [hasLinkedToken]);
+  }, [linkedToken]);
 
   useEffect(() => {
     if (manualEntry) codeInputRef.current?.focus();
