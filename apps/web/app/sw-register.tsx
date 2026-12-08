@@ -23,32 +23,59 @@ export function ServiceWorkerRegister() {
       return;
     }
 
-    // 리스너 참조 저장 (클린업용)
+    let cancelled = false;
     let registration: ServiceWorkerRegistration | null = null;
+    let installingWorker: ServiceWorker | null = null;
+    let handleUpdateFound: (() => void) | null = null;
+    let handleStateChange: (() => void) | null = null;
     let refreshing = false;
+    // 최초 설치 시 clients.claim()으로 발생하는 controllerchange에서는 리로드하지 않는다.
+    // (/activate?token=..., /reset-password#token=... 등 replaceState 직후 토큰 유실 방지)
+    let hadController = Boolean(navigator.serviceWorker.controller);
 
     const handleControllerChange = () => {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
       if (refreshing) return;
       refreshing = true;
       window.location.reload();
     };
 
+    // controller 스냅샷과 같은 동기 구간에서 구독해야 register() 대기 중 발생한 첫 claim을 놓치지 않는다.
+    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+
+    const detachWorkerListeners = () => {
+      if (installingWorker && handleStateChange) {
+        installingWorker.removeEventListener('statechange', handleStateChange);
+      }
+      installingWorker = null;
+      handleStateChange = null;
+    };
+
     const register = async () => {
       try {
-        registration = await navigator.serviceWorker.register('/sw.js');
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        if (cancelled) return;
+        registration = reg;
 
         // 이미 대기 중인 SW가 있으면 업데이트 가능 상태로 설정
-        if (registration.waiting) {
-          setWaitingWorker(registration.waiting);
+        if (reg.waiting) {
+          setWaitingWorker(reg.waiting);
           setUpdateAvailable(true);
         }
 
         // 새 SW 설치 감지
-        const handleUpdateFound = () => {
-          const newWorker = registration?.installing;
+        handleUpdateFound = () => {
+          if (cancelled) return;
+          detachWorkerListeners();
+          const newWorker = reg.installing;
           if (!newWorker) return;
 
-          const handleStateChange = () => {
+          installingWorker = newWorker;
+          handleStateChange = () => {
+            if (cancelled) return;
             // 새 SW가 installed 상태이고, 이미 활성화된 controller가 있으면 업데이트
             if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
               setWaitingWorker(newWorker);
@@ -56,15 +83,10 @@ export function ServiceWorkerRegister() {
             }
           };
 
-          // 한 번 실행 후 자동 제거
           newWorker.addEventListener('statechange', handleStateChange, { once: true });
         };
 
-        // 한 번 실행 후 자동 제거
-        registration.addEventListener('updatefound', handleUpdateFound, { once: true });
-
-        // controller가 변경되면 페이지 리로드 (새 SW가 활성화됨)
-        navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+        reg.addEventListener('updatefound', handleUpdateFound, { once: true });
       } catch {
         return;
       }
@@ -72,10 +94,13 @@ export function ServiceWorkerRegister() {
 
     void register();
 
-    // 클린업: controllerchange 리스너 제거
-    // updatefound/statechange는 once: true로 등록되어 자동 제거됨
     return () => {
+      cancelled = true;
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      if (registration && handleUpdateFound) {
+        registration.removeEventListener('updatefound', handleUpdateFound);
+      }
+      detachWorkerListeners();
     };
   }, [setUpdateAvailable]);
 
