@@ -8,17 +8,28 @@ from .. import schemas
 from ..models import Comment
 from ..repositories import comments as comments_repo
 from ..repositories import members as members_repo
+from ..repositories import posts as posts_repo
 
 
 async def list_comments_by_post(db: AsyncSession, post_id: int) -> list[Comment]:
-    """게시글의 댓글 목록 조회"""
-    return await comments_repo.list_comments_by_post(db, post_id)
+    """공개 게시글의 댓글 목록 조회.
+
+    부모 행에 공유 잠금을 걸어 공개 여부 확인과 댓글 조회가 같은 스냅샷에서
+    일관되게 동작하도록 보장한다.
+    """
+    await posts_repo.get_public_post(db, post_id, for_share=True)
+    return await comments_repo.list_comments_by_post(db, post_id, public_only=True)
 
 
 async def create_comment(
     db: AsyncSession, payload: schemas.CommentCreate, author_id: int
 ) -> Comment:
-    """댓글 생성"""
+    """공개 게시글에 댓글 생성.
+
+    부모 게시글 행에 FOR SHARE 잠금을 유지한 채 댓글을 커밋해,
+    공개 확인과 INSERT 사이에 비공개 전환이 끼어드는 경합을 막는다.
+    """
+    await posts_repo.get_public_post(db, payload.post_id, for_share=True)
     comment = Comment(
         post_id=payload.post_id,
         author_id=author_id,

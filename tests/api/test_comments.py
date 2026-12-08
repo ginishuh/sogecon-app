@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
 import bcrypt
@@ -32,24 +32,41 @@ def _run_in_test_session(
     return asyncio.run(_run())
 
 
-def _seed_post_with_author() -> tuple[int, int]:
+def _seed_post_with_author(
+    *,
+    category: str = "notice",
+    published_at: datetime | None = None,
+    use_now_if_none: bool = True,
+    student_id: str = "comment_post_author",
+) -> tuple[int, int]:
     async def _seed(session: AsyncSession) -> tuple[int, int]:
-        author = models.Member(
-            student_id="comment_post_author",
-            email="comment_post_author@example.com",
-            name="Post Author",
-            cohort=2025,
-            roles="member",
-            status="active",
+        author = (
+            await session.execute(
+                select(models.Member).where(models.Member.student_id == student_id)
+            )
+        ).scalar_one_or_none()
+        if author is None:
+            author = models.Member(
+                student_id=student_id,
+                email=f"{student_id}@example.com",
+                name="Post Author",
+                cohort=2025,
+                roles="member",
+                status="active",
+            )
+            session.add(author)
+            await session.flush()
+        resolved_published_at = (
+            datetime.now(tz=UTC)
+            if (published_at is None and use_now_if_none)
+            else published_at
         )
-        session.add(author)
-        await session.flush()
         post = models.Post(
             author_id=author.id,
             title="Comment target",
             content="Body",
-            category="notice",
-            published_at=datetime.now(tz=UTC),
+            category=category,
+            published_at=resolved_published_at,
         )
         session.add(post)
         await session.commit()
@@ -191,3 +208,55 @@ def test_comment_delete_not_found(member_login: TestClient) -> None:
     res = member_login.delete("/comments/999999")
     assert res.status_code == HTTPStatus.NOT_FOUND
     assert_problem_code(res.json(), "comment_not_found")
+
+
+def test_comments_hide_draft_scheduled_and_missing_posts(
+    member_login: TestClient,
+) -> None:
+    _, draft_post_id = _seed_post_with_author(
+        category="notice",
+        published_at=None,
+        use_now_if_none=False,
+    )
+    _, scheduled_post_id = _seed_post_with_author(
+        category="news",
+        published_at=datetime.now(tz=UTC) + timedelta(days=1),
+        use_now_if_none=False,
+    )
+    _, board_post_id = _seed_post_with_author(
+        category="discussion",
+        published_at=None,
+        use_now_if_none=False,
+    )
+    _seed_comment(
+        post_id=draft_post_id,
+        author_student_id="member001",
+        content="internal draft comment",
+    )
+    _seed_comment(
+        post_id=scheduled_post_id,
+        author_student_id="member001",
+        content="internal scheduled comment",
+    )
+
+    for hidden_post_id in (draft_post_id, scheduled_post_id, 999999):
+        listed = member_login.get(f"/comments/?post_id={hidden_post_id}")
+        assert listed.status_code == HTTPStatus.NOT_FOUND
+        assert listed.json()["code"] == "post_not_found"
+
+        created = member_login.post(
+            "/comments/",
+            json={"post_id": hidden_post_id, "content": "should be blocked"},
+        )
+        assert created.status_code == HTTPStatus.NOT_FOUND
+        assert created.json()["code"] == "post_not_found"
+
+    # board 카테고리는 published_at=None이어도 공개이므로 댓글 조회·작성이 허용된다.
+    board_create = member_login.post(
+        "/comments/",
+        json={"post_id": board_post_id, "content": "board comment ok"},
+    )
+    assert board_create.status_code == HTTPStatus.CREATED
+    board_list = member_login.get(f"/comments/?post_id={board_post_id}")
+    assert board_list.status_code == HTTPStatus.OK
+    assert len(board_list.json()) == 1

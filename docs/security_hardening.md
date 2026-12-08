@@ -24,6 +24,7 @@
 - CORS: `CORS_ORIGINS` 환경 변수 기반 화이트리스트
 - 레이트리밋: SlowAPI 기반 per-IP 제한(`RATE_LIMIT_*` 환경변수; 상세 표 참조). 가입 승인 안내 메일은 신청 ID가 경로에 있어도 같은 엔드포인트 한도를 쓰도록 `key_style=endpoint`다.
 - Web Push 보강:
+   - 구독 endpoint SSRF·타임아웃 방어(`apps/api/push_endpoint.py`): 등록(`POST /notifications/subscriptions`)과 발송(`PyWebPushProvider.send`) 양쪽에서 `https://` + 공인 푸시 제공자 호스트 allowlist(FCM·Mozilla·Apple·WNS·Samsung·Opera) + IP 리터럴/userinfo/비표준 포트 차단을 강제한다. 발송 시에는 DNS 해석 결과의 공용 IP 여부 확인, 리다이렉트 차단(`allow_redirects=False`, `trust_env=False`), 유한 타임아웃(`(3.0, 7.0)`초)을 함께 적용한다.
    - 구독 at-rest 암호화(옵션): `PUSH_ENCRYPT_AT_REST=true`, `PUSH_KEK=base64(32B)` 설정 시 endpoint/p256dh/auth를 AES-GCM으로 암호화 저장(접두사 `enc:v1:`), 조회/삭제는 `endpoint_hash(SHA-256)`로 결정.
    - 로그 프라이버시: 발송 로그는 endpoint의 SHA-256 해시 + 말미 16자만 저장.
    - 죽은 구독 정리: 404/410 응답 시 즉시 폐기, 관리자 `prune-logs`로 오래된 로그 정리.
@@ -40,7 +41,7 @@
 | 문의 접수 | `RATE_LIMIT_SUPPORT` | `1/minute` | `POST /support/contact` |
 | 가입 승인 안내 메일 | `RATE_LIMIT_ACTIVATION_EMAIL` | `10/minute` | `POST /admin/signup-requests/{id}/send-activation-email`, `POST /admin/signup-requests/{id}/reissue-token` (두 엔드포인트가 IP당 한도를 공유, 신청 ID와 무관) |
 | 커뮤니티 게시글 작성(멤버) | `RATE_LIMIT_POST_CREATE` | `5/minute` | `POST /posts` (멤버 작성 한정) |
-| 동문 수첩 열람 요청 | `RATE_LIMIT_VIEW_REQUEST` | `10/minute` | `POST /members/{id}/view-requests` |
+| 동문 수첩 열람 요청 | `RATE_LIMIT_VIEW_REQUEST` | `10/minute` | `POST /members/{id}/view-requests` (대상 ID 무관 공용 `scope=directory_view_request`, IP·회원 ID 이중 제한) |
 
 ### 관측/로깅
 

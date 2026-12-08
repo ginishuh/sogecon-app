@@ -53,7 +53,7 @@ async def test_admin_send_rate_limit_concurrent(
             rs = await hc.post(
                 "/notifications/subscriptions",
                 json={
-                    "endpoint": "https://example.com/ep/conc",
+                    "endpoint": "https://fcm.googleapis.com/fcm/send/conc",
                     "p256dh": "k",
                     "auth": "a",
                 },

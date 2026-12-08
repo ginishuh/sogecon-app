@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -12,7 +12,11 @@ from ..models import PushSubscription
 from ..repositories import notifications as subs_repo
 from ..repositories import scheduled_notifications as scheduled_repo
 from ..repositories import send_logs
-from .notifications_service import PushProvider
+from .notifications_service import (
+    PushDeliveryOutcome,
+    PushProvider,
+    is_permanent_push_status,
+)
 
 
 @dataclass(frozen=True)
@@ -26,6 +30,39 @@ class _DeliveryAttempt:
     ok: bool
     status_code: int | None
     uncertain: bool = False
+    rejected: bool = False
+
+
+_HTTP_REDIRECT_MIN = 300
+_HTTP_REDIRECT_MAX = 400
+
+
+async def _dispatch_once(
+    provider: PushProvider,
+    sub: PushSubscription,
+    payload: dict[str, str],
+) -> PushDeliveryOutcome:
+    detailed = getattr(provider, "send_detailed_async", None)
+    if callable(detailed):
+        detailed_fn = cast(
+            Callable[
+                [PushSubscription, dict[str, str]], Awaitable[PushDeliveryOutcome]
+            ],
+            detailed,
+        )
+        return await detailed_fn(sub, payload)
+    ok, status = await provider.send_async(sub, payload)
+    if ok:
+        return PushDeliveryOutcome(ok=True, status_code=status)
+    if status is None:
+        return PushDeliveryOutcome(ok=False, status_code=None, uncertain=True)
+    is_redirect = _HTTP_REDIRECT_MIN <= status < _HTTP_REDIRECT_MAX
+    return PushDeliveryOutcome(
+        ok=False,
+        status_code=status,
+        retryable=not is_permanent_push_status(status),
+        rejected=is_redirect,
+    )
 
 
 async def _send_with_retry(
@@ -36,12 +73,13 @@ async def _send_with_retry(
     max_retries: int,
 ) -> _DeliveryAttempt:
     """지수 백오프로 일시적 Push 실패를 재시도한다."""
-    status: int | None = None
+    last_outcome = PushDeliveryOutcome(ok=False, status_code=None)
     for attempt in range(max_retries + 1):
-        ok, status = await provider.send_async(sub, payload)
-        if ok:
-            return _DeliveryAttempt(ok=True, status_code=status)
-        if status is None:
+        outcome = await _dispatch_once(provider, sub, payload)
+        last_outcome = outcome
+        if outcome.ok:
+            return _DeliveryAttempt(ok=True, status_code=outcome.status_code)
+        if outcome.uncertain:
             # 요청이 Push provider에 도달했는지 알 수 없으므로 재시도하면
             # 중복 발송이 될 수 있다.
             return _DeliveryAttempt(
@@ -49,11 +87,19 @@ async def _send_with_retry(
                 status_code=None,
                 uncertain=True,
             )
-        if status in (400, 404, 410):
-            return _DeliveryAttempt(ok=False, status_code=status)
+        if not outcome.retryable:
+            return _DeliveryAttempt(
+                ok=False,
+                status_code=outcome.status_code,
+                rejected=outcome.rejected,
+            )
         if attempt < max_retries:
             await asyncio.sleep((2**attempt) * 0.5)
-    return _DeliveryAttempt(ok=False, status_code=status)
+    return _DeliveryAttempt(
+        ok=False,
+        status_code=last_outcome.status_code,
+        rejected=last_outcome.rejected,
+    )
 
 
 def _decrypt_subscription(sub: PushSubscription) -> str:
@@ -77,7 +123,7 @@ async def _prepare_scheduled_delivery(
         endpoint_hashes=[endpoint_hash],
     )
     state = states.get(endpoint_hash)
-    if state in {"completed", "unknown", "abandoned", "in_progress"}:
+    if state in {"completed", "unknown", "abandoned", "rejected", "in_progress"}:
         return None, state
 
     claims = await scheduled_repo.claim_deliveries(
@@ -200,6 +246,7 @@ async def send_batch_chunk(
                     ok=attempt.ok,
                     status_code=attempt.status_code,
                     uncertain=attempt.uncertain,
+                    rejected=attempt.rejected,
                 )
             ],
         )

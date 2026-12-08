@@ -181,4 +181,8 @@ def consume_limit(
         limiter_typed: _LimiterProto = cast(_LimiterProto, limiter)
         _consume_cache[cache_key] = limiter_typed.limit(limit_value)(_consume)
 
+    # SlowAPI 데코레이터는 request.state._rate_limiting_complete를 True로
+    # 설정해 동일 요청의 후속 limiter 호출을 건너뛴다. IP·회원 등 복수 limiter를
+    # 순차 적용할 때 누락되지 않도록 호출 전 플래그를 초기화한다.
+    setattr(request.state, "_rate_limiting_complete", False)
     _consume_cache[cache_key](request)

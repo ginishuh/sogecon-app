@@ -17,7 +17,7 @@ from apps.api.services.notifications_service import PushProvider
 
 def test_subscription_save_update_delete(admin_login: TestClient) -> None:
     client = admin_login
-    endpoint = "https://example.com/ep/1"
+    endpoint = "https://fcm.googleapis.com/fcm/send/test-1"
     payload = {
         "endpoint": endpoint,
         "p256dh": "k1",
@@ -46,7 +46,7 @@ def test_subscription_save_update_delete(admin_login: TestClient) -> None:
 
 def test_subscription_save_sets_member_id(member_login: TestClient) -> None:
     client = member_login
-    endpoint = "https://example.com/ep/member/1"
+    endpoint = "https://fcm.googleapis.com/fcm/send/member-1"
     payload = {
         "endpoint": endpoint,
         "p256dh": "k1",
@@ -106,7 +106,7 @@ def test_admin_send_uses_provider_and_handles_410(admin_login: TestClient) -> No
         client.post(
             "/notifications/subscriptions",
             json={
-                "endpoint": f"https://example.com/ep/{i}",
+                "endpoint": f"https://fcm.googleapis.com/fcm/send/admin-{i}",
                 "p256dh": f"k{i}",
                 "auth": f"a{i}",
             },
