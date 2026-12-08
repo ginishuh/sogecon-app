@@ -28,6 +28,7 @@ class DeliveryResult:
     ok: bool
     status_code: int | None
     uncertain: bool = False
+    rejected: bool = False
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ async def ensure_deliveries(
 
     stale_stmt = update(ScheduledNotificationDelivery).where(
         ScheduledNotificationDelivery.scheduled_log_id == scheduled_log_id,
-        ScheduledNotificationDelivery.status.in_(["pending", "failed"]),
+        ScheduledNotificationDelivery.status.in_(["pending", "failed", "rejected"]),
     )
     if hashes:
         stale_stmt = stale_stmt.where(
@@ -154,15 +155,19 @@ async def record_delivery_results(
 ) -> None:
     """구독별 결과를 한 번의 트랜잭션으로 저장한다."""
     for result in results:
+        if result.uncertain:
+            next_status = "unknown"
+        elif result.rejected:
+            next_status = "rejected"
+        elif result.ok:
+            next_status = "completed"
+        else:
+            next_status = "failed"
         stmt = (
             update(ScheduledNotificationDelivery)
             .where(ScheduledNotificationDelivery.id == result.claim.id)
             .values(
-                status=(
-                    "unknown"
-                    if result.uncertain
-                    else ("completed" if result.ok else "failed")
-                ),
+                status=next_status,
                 status_code=result.status_code,
                 finished_at=func.now(),
             )
@@ -178,7 +183,10 @@ async def get_delivery_counts(
 ) -> DeliveryCounts:
     """예약 로그의 구독별 결과를 DB에서 집계한다."""
     status = ScheduledNotificationDelivery.status
-    unresolved = status.in_(["pending", "in_progress", "failed", "unknown"])
+    # abandoned는 발송 대상에서 제외된(삭제된) 구독이므로 실패 집계에서 제외한다.
+    # rejected는 활성 대상이 정책·리다이렉트 등으로 영구 거절된 경우라
+    # 실패 집계에 포함한다.
+    unresolved = status.in_(["pending", "in_progress", "failed", "unknown", "rejected"])
     stmt = select(
         func.coalesce(func.sum(case((status == "completed", 1), else_=0)), 0),
         func.coalesce(func.sum(case((unresolved, 1), else_=0)), 0),

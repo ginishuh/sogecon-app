@@ -259,7 +259,7 @@ async def test_rate_limit_returns_problem_details(
             sub_res = await hc.post(
                 "/notifications/subscriptions",
                 json={
-                    "endpoint": "https://example.com/ep/rl-d9",
+                    "endpoint": "https://fcm.googleapis.com/fcm/send/rl-d9",
                     "p256dh": "k",
                     "auth": "a",
                 },

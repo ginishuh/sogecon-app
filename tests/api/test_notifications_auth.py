@@ -27,7 +27,7 @@ def test_subscription_requires_auth(anon_client: TestClient) -> None:
     res = anon_client.post(
         "/notifications/subscriptions",
         json={
-            "endpoint": "https://example.com/ep/unauth",
+            "endpoint": "https://fcm.googleapis.com/fcm/send/unauth",
             "p256dh": "k",
             "auth": "a",
         },
@@ -40,7 +40,7 @@ def test_subscription_invalid_payload_returns_422(member_login: TestClient) -> N
     # missing p256dh/auth → 422
     res = client.post(
         "/notifications/subscriptions",
-        json={"endpoint": "https://example.com/ep/x"},
+        json={"endpoint": "https://fcm.googleapis.com/fcm/send/x"},
     )
     assert res.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
 
@@ -81,7 +81,7 @@ async def test_admin_send_rate_limit_429(
             rs = await hc.post(
                 "/notifications/subscriptions",
                 json={
-                    "endpoint": "https://example.com/ep/rl",
+                    "endpoint": "https://fcm.googleapis.com/fcm/send/rl",
                     "p256dh": "k",
                     "auth": "a",
                 },

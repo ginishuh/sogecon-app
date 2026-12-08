@@ -51,6 +51,7 @@ USER_FACING_DETAILS: dict[str, str] = {
     "email_recipient_missing": (
         "보낼 이메일 주소가 없어 안내 메일을 발송하지 못했습니다."
     ),
+    "invalid_push_endpoint": "지원하지 않는 푸시 알림 주소입니다.",
 }
 
 _FRAMEWORK_DETAIL_CODES: dict[str, tuple[str, str]] = {
