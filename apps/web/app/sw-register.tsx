@@ -8,7 +8,9 @@ export function ServiceWorkerRegister() {
   const { setUpdateAvailable } = useSwUpdate();
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    const serviceWorker: ServiceWorkerContainer | undefined =
+      typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    if (serviceWorker == null || typeof serviceWorker.register !== 'function') {
       return;
     }
 
@@ -17,7 +19,7 @@ export function ServiceWorkerRegister() {
     const enable = isServiceWorkerEnabled();
     if (!enable) {
       // best-effort unregister without forcing a reload
-      void navigator.serviceWorker.getRegistrations().then((regs) => {
+      void serviceWorker.getRegistrations().then((regs) => {
         regs.forEach((r) => r.unregister());
       });
       return;
@@ -31,7 +33,7 @@ export function ServiceWorkerRegister() {
     let refreshing = false;
     // 최초 설치 시 clients.claim()으로 발생하는 controllerchange에서는 리로드하지 않는다.
     // (/activate?token=..., /reset-password#token=... 등 replaceState 직후 토큰 유실 방지)
-    let hadController = Boolean(navigator.serviceWorker.controller);
+    let hadController = Boolean(serviceWorker.controller);
 
     const handleControllerChange = () => {
       if (!hadController) {
@@ -44,7 +46,7 @@ export function ServiceWorkerRegister() {
     };
 
     // controller 스냅샷과 같은 동기 구간에서 구독해야 register() 대기 중 발생한 첫 claim을 놓치지 않는다.
-    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    serviceWorker.addEventListener('controllerchange', handleControllerChange);
 
     const detachWorkerListeners = () => {
       if (installingWorker && handleStateChange) {
@@ -56,7 +58,7 @@ export function ServiceWorkerRegister() {
 
     const register = async () => {
       try {
-        const reg = await navigator.serviceWorker.register('/sw.js');
+        const reg = await serviceWorker.register('/sw.js');
         if (cancelled) return;
         registration = reg;
 
@@ -77,7 +79,7 @@ export function ServiceWorkerRegister() {
           handleStateChange = () => {
             if (cancelled) return;
             // 새 SW가 installed 상태이고, 이미 활성화된 controller가 있으면 업데이트
-            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            if (newWorker.state === 'installed' && serviceWorker.controller) {
               setWaitingWorker(newWorker);
               setUpdateAvailable(true);
             }
@@ -96,7 +98,7 @@ export function ServiceWorkerRegister() {
 
     return () => {
       cancelled = true;
-      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      serviceWorker.removeEventListener('controllerchange', handleControllerChange);
       if (registration && handleUpdateFound) {
         registration.removeEventListener('updatefound', handleUpdateFound);
       }

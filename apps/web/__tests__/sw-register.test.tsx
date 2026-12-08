@@ -151,4 +151,20 @@ describe('ServiceWorkerRegister controllerchange 리로드 가드', () => {
     swEvents.dispatchEvent(new Event('controllerchange'));
     expect(reloadMock).not.toHaveBeenCalled();
   });
+
+  it('navigator.serviceWorker 속성이 undefined여도 예외 없이 안전하게 종료한다', () => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: undefined,
+    });
+
+    expect(() =>
+      render(
+        <SwUpdateProvider>
+          <ServiceWorkerRegister />
+        </SwUpdateProvider>,
+      ),
+    ).not.toThrow();
+    expect(reloadMock).not.toHaveBeenCalled();
+  });
 });
