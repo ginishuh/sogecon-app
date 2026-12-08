@@ -86,6 +86,10 @@ describe('Admin post preview (CDP E2E)', () => {
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
     page = await browser.newPage();
+    await page.evaluateOnNewDocument(() => {
+      // E2E 안정화를 위해 readonly 속성 오버라이드(의도적): SW 등록 후 controllerchange 리로드 방지
+      Object.defineProperty(navigator, 'serviceWorker', { value: undefined });
+    });
   });
 
   afterAll(async () => {

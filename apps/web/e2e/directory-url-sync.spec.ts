@@ -46,7 +46,7 @@ describe('Directory URL sync (CDP E2E)', () => {
 
     // 인증 후 현재 필터 UI가 보이는지 확인한다.
     await page.waitForSelector('fieldset[aria-label="기본 검색 필터"]');
-    await page.click('button[aria-expanded="false"]');
+    await page.click('button[aria-controls="directory-advanced-filters"][aria-expanded="false"]');
     await page.waitForSelector('fieldset[aria-label="상세 검색 필터"]');
 
     // 검색어 입력 → URL q 파라미터 동기화
