@@ -8,6 +8,7 @@ const isProd = process.env.NODE_ENV === 'production';
 const relaxCsp = !isProd || process.env.NEXT_PUBLIC_RELAX_CSP === '1';
 const analyticsId = process.env.NEXT_PUBLIC_ANALYTICS_ID;
 const apiBase = process.env.NEXT_PUBLIC_WEB_API_BASE;
+const sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
 // 개발 시 RSC Flight 요청을 로그에서 구분하기 위한 헤더를 유지한다.
 export function proxy(req: NextRequest) {
@@ -32,6 +33,7 @@ export function proxy(req: NextRequest) {
       relaxCsp,
       analyticsId,
       apiBase,
+      sentryDsn,
     }),
   );
   return response;

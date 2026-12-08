@@ -238,4 +238,33 @@ describe('내 정보 공개 범위 여정', () => {
     );
     expect(screen.getByRole('link', { name: '홈으로 돌아가기' })).toHaveAttribute('href', '/');
   });
+
+  it('이메일 변경 시 현재 비밀번호 재인증 입력을 요구하고 함께 전송한다', async () => {
+    render(<MePage />);
+    await screen.findByRole('heading', { name: '내 정보와 공개 범위' });
+
+    fireEvent.click(screen.getByRole('button', { name: /연락처 정보/ }));
+    expect(screen.queryByLabelText(/현재 비밀번호/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'changed@example.com' } });
+    const passwordInput = screen.getByLabelText(/현재 비밀번호/);
+    expect(passwordInput).toBeVisible();
+
+    // 비밀번호 없이 저장 시 차단
+    fireEvent.click(screen.getByRole('button', { name: '변경사항 저장하기' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('현재 비밀번호를 입력해 주세요');
+    expect(updateMeMock).not.toHaveBeenCalled();
+
+    // 비밀번호 입력 후 저장 시 current_password 포함 전송
+    fireEvent.change(passwordInput, { target: { value: 'memberpass' } });
+    fireEvent.click(screen.getByRole('button', { name: '변경사항 저장하기' }));
+    await waitFor(() =>
+      expect(updateMeMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'changed@example.com',
+          current_password: 'memberpass',
+        }),
+      ),
+    );
+  });
 });
