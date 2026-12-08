@@ -82,6 +82,10 @@ describe('내 정보 공개 범위 여정', () => {
     expect(await screen.findByRole('heading', { name: '내 정보와 공개 범위' })).toBeInTheDocument();
     expect(screen.getByText('저장된 상태예요')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '동문에게 이렇게 보여요' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '비밀번호 변경' })).toHaveAttribute(
+      'href',
+      '/settings/password',
+    );
     expect(screen.getByRole('button', { name: '저장된 상태입니다' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('radio', { name: '나만 보기' }));
@@ -92,6 +96,10 @@ describe('내 정보 공개 범위 여정', () => {
     fireEvent.click(screen.getByRole('button', { name: '변경사항 저장하기' }));
     await waitFor(() => expect(updateMeMock).toHaveBeenCalledWith(expect.objectContaining({ visibility: 'private' })));
     expect(await screen.findByText('변경사항을 저장했습니다. 동문 수첩에는 선택한 공개 범위에 따라 표시됩니다.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '비밀번호 변경' })).toHaveAttribute(
+      'href',
+      '/settings/password',
+    );
     expect(screen.getByRole('button', { name: '저장된 상태입니다' })).toBeDisabled();
   });
 
@@ -217,7 +225,7 @@ describe('내 정보 공개 범위 여정', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: '모든 동문' }));
     fireEvent.click(screen.getByRole('button', { name: '동의 화면으로 이동' }));
-    expect(pushMock).toHaveBeenCalledWith('/directory-consent');
+    expect(pushMock).toHaveBeenCalledWith('/directory-consent?next=/me');
   });
 
   it('비로그인 상태에서 로그인 이동 링크와 홈 링크를 제공한다', () => {
@@ -229,5 +237,34 @@ describe('내 정보 공개 범위 여정', () => {
       '/login?next=/me',
     );
     expect(screen.getByRole('link', { name: '홈으로 돌아가기' })).toHaveAttribute('href', '/');
+  });
+
+  it('이메일 변경 시 현재 비밀번호 재인증 입력을 요구하고 함께 전송한다', async () => {
+    render(<MePage />);
+    await screen.findByRole('heading', { name: '내 정보와 공개 범위' });
+
+    fireEvent.click(screen.getByRole('button', { name: /연락처 정보/ }));
+    expect(screen.queryByLabelText(/현재 비밀번호/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'changed@example.com' } });
+    const passwordInput = screen.getByLabelText(/현재 비밀번호/);
+    expect(passwordInput).toBeVisible();
+
+    // 비밀번호 없이 저장 시 차단
+    fireEvent.click(screen.getByRole('button', { name: '변경사항 저장하기' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('현재 비밀번호를 입력해 주세요');
+    expect(updateMeMock).not.toHaveBeenCalled();
+
+    // 비밀번호 입력 후 저장 시 current_password 포함 전송
+    fireEvent.change(passwordInput, { target: { value: 'memberpass' } });
+    fireEvent.click(screen.getByRole('button', { name: '변경사항 저장하기' }));
+    await waitFor(() =>
+      expect(updateMeMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'changed@example.com',
+          current_password: 'memberpass',
+        }),
+      ),
+    );
   });
 });

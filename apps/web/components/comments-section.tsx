@@ -3,9 +3,12 @@
 import { Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useState } from 'react';
+import { usePathname } from 'next/navigation';
+import type { Route } from 'next';
+import { useEffect, useState } from 'react';
 import { createComment, deleteComment, listComments, type Comment } from '../services/comments';
 import { formatFullDate } from '../lib/date-utils';
+import { buildLoginHref, buildPathWithSearch } from '../lib/safe-next';
 import { useAuth } from '../hooks/useAuth';
 import { isAdminSession } from '../lib/rbac';
 import { ConfirmDialog } from './confirm-dialog';
@@ -20,16 +23,18 @@ type CommentComposerProps = {
   postId: number;
   status: 'loading' | 'authorized' | 'unauthorized' | 'error';
   hasAuth: boolean;
+  loginHref: Route;
   content: string;
   isPending: boolean;
+  onRetryAuth: () => void;
   onContentChange: (value: string) => void;
   onSubmit: (event: React.FormEvent) => void;
 };
 
 function CommentComposer(props: CommentComposerProps) {
   if (props.status === 'loading') return <p className="py-4 text-sm text-text-secondary">댓글 작성 권한을 확인하고 있습니다…</p>;
-  if (props.status === 'error') return <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-state-error-subtle px-4 py-4 text-sm text-state-error"><p>로그인 정보를 확인하지 못했습니다.</p><button type="button" className="min-h-11 rounded-lg border border-state-error px-4 font-medium" onClick={() => window.location.reload()}>다시 시도하기</button></div>;
-  if (props.status === 'unauthorized') return <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-raised px-4 py-4"><p className="text-sm text-text-secondary">로그인하면 댓글로 이야기에 참여할 수 있습니다.</p><Link href="/login" className="inline-flex min-h-11 items-center rounded-lg border border-neutral-border bg-white px-4 text-sm font-semibold text-text-secondary no-underline hover:no-underline">동문 로그인</Link></div>;
+  if (props.status === 'error') return <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-state-error-subtle px-4 py-4 text-sm text-state-error"><p>로그인 정보를 확인하지 못했습니다.</p><button type="button" className="min-h-11 rounded-lg border border-state-error px-4 font-medium" onClick={props.onRetryAuth}>다시 시도하기</button></div>;
+  if (props.status === 'unauthorized') return <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-raised px-4 py-4"><p className="text-sm text-text-secondary">로그인하면 댓글로 이야기에 참여할 수 있습니다.</p><Link href={props.loginHref} className="inline-flex min-h-11 items-center rounded-lg border border-neutral-border bg-white px-4 text-sm font-semibold text-text-secondary no-underline hover:no-underline">동문 로그인</Link></div>;
   if (!props.hasAuth) return null;
   return (
     <form onSubmit={props.onSubmit} className="rounded-2xl border border-neutral-border bg-white p-4 focus-within:border-brand-300 sm:p-5">
@@ -47,9 +52,19 @@ export function CommentsSection({ postId }: CommentsSectionProps) {
   const [content, setContent] = useState('');
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
   const queryClient = useQueryClient();
-  const { data: auth, status } = useAuth();
+  const pathname = usePathname();
+  const [search, setSearch] = useState('');
+  const { data: auth, status, invalidate: retryAuth } = useAuth();
   const { show: showToast } = useToast();
   const isAdmin = isAdminSession(auth);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setSearch(window.location.search);
+    }
+  }, [pathname]);
+
+  const loginHref = buildLoginHref(buildPathWithSearch(pathname || `/board/${postId}`, search));
 
   const { data: comments = [], isLoading, isError, refetch } = useQuery<Comment[]>({
     queryKey: ['comments', postId],
@@ -159,7 +174,17 @@ export function CommentsSection({ postId }: CommentsSectionProps) {
       </div>
 
       <div className="mt-6">
-        <CommentComposer postId={postId} status={status} hasAuth={Boolean(auth)} content={content} isPending={createMutation.isPending} onContentChange={setContent} onSubmit={handleSubmit} />
+        <CommentComposer
+          postId={postId}
+          status={status}
+          hasAuth={Boolean(auth)}
+          loginHref={loginHref}
+          content={content}
+          isPending={createMutation.isPending}
+          onRetryAuth={() => void retryAuth?.()}
+          onContentChange={setContent}
+          onSubmit={handleSubmit}
+        />
       </div>
 
       {/* 댓글 삭제 확인 다이얼로그 */}

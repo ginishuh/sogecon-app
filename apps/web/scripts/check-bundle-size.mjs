@@ -2,6 +2,7 @@
 import { existsSync, statSync, readdirSync, readFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 function getArg(name, fallback) {
   const idx = process.argv.indexOf(name);
@@ -126,20 +127,33 @@ function routeFromClientManifest(manifestPath, appServerDir) {
   return withoutSuffix ? `/${withoutSuffix}` : '/';
 }
 
-function readClientChunks(manifestPath) {
+function parseClientReferenceManifest(manifestPath) {
   const source = readFileSync(manifestPath, 'utf8');
-  const manifestAssignment = source.lastIndexOf('globalThis.__RSC_MANIFEST[');
-  const assignmentIndex = source.indexOf('=', manifestAssignment);
-  const jsonEnd = source.lastIndexOf(';');
-  if (
-    manifestAssignment === -1
-    || assignmentIndex === -1
-    || jsonEnd <= assignmentIndex + 1
-  ) {
+  if (!source.includes('__RSC_MANIFEST')) {
     throw new Error(`Next 16 client manifest 형식을 해석할 수 없습니다: ${manifestPath}`);
   }
 
-  const parsed = JSON.parse(source.slice(assignmentIndex + 1, jsonEnd).trim());
+  const sandbox = { __RSC_MANIFEST: Object.create(null) };
+  try {
+    runInNewContext(source, sandbox, { filename: manifestPath, timeout: 1000 });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Next 16 client manifest 형식을 해석할 수 없습니다: ${manifestPath} (${detail})`);
+  }
+
+  const rscManifest = sandbox.__RSC_MANIFEST;
+  if (!rscManifest || typeof rscManifest !== 'object') {
+    throw new Error(`Next 16 client manifest 형식을 해석할 수 없습니다: ${manifestPath}`);
+  }
+  const entries = Object.values(rscManifest);
+  if (entries.length !== 1) {
+    throw new Error(`Next 16 client manifest 형식을 해석할 수 없습니다: ${manifestPath}`);
+  }
+  return entries[0];
+}
+
+function readClientChunks(manifestPath) {
+  const parsed = parseClientReferenceManifest(manifestPath);
   if (!parsed || typeof parsed !== 'object' || !parsed.clientModules || typeof parsed.clientModules !== 'object') {
     throw new Error(`Next 16 clientModules가 없습니다: ${manifestPath}`);
   }

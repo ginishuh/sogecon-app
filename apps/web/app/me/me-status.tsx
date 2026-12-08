@@ -67,3 +67,24 @@ export function MeStatusFallback({
     </div>
   );
 }
+
+export function AccountSecuritySection() {
+  return (
+    <section
+      aria-labelledby="account-security-title"
+      className="flex flex-col gap-3 rounded-2xl border border-neutral-border bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+    >
+      <div className="space-y-1">
+        <h2 id="account-security-title" className="text-lg font-semibold text-text-primary">
+          계정 보안
+        </h2>
+        <p className="text-sm text-text-muted">
+          주기적인 비밀번호 변경으로 계정을 안전하게 보호할 수 있어요.
+        </p>
+      </div>
+      <ButtonLink href="/settings/password" variant="secondary" size="md" className="shrink-0">
+        비밀번호 변경
+      </ButtonLink>
+    </section>
+  );
+}

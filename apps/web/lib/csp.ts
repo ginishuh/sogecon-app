@@ -3,6 +3,7 @@ type CspOptions = {
   relaxCsp: boolean;
   analyticsId?: string | null;
   apiBase?: string | null;
+  sentryDsn?: string | null;
 };
 
 const LOCALHOST_ORIGINS = [
@@ -18,11 +19,12 @@ function createBaseDirectives() {
     ['img-src', new Set(["'self'", 'https:', 'data:'])],
     ['script-src', new Set(["'self'"])],
     ['style-src', new Set(["'self'", "'unsafe-inline'"])],
-    ['connect-src', new Set(["'self'", 'https:'])],
+    ['connect-src', new Set(["'self'"])],
     ['font-src', new Set(["'self'", 'data:'])],
     ['worker-src', new Set(["'self'"])],
     ['object-src', new Set(["'none'"])],
     ['base-uri', new Set(["'self'"])],
+    ['form-action', new Set(["'self'"])],
     ['frame-ancestors', new Set(["'none'"])],
   ]);
 }
@@ -33,15 +35,20 @@ function allowAnalytics(directives: Map<string, Set<string>>, analyticsId?: stri
   }
   directives.get('script-src')?.add('https://www.googletagmanager.com');
   directives.get('connect-src')?.add('https://www.google-analytics.com');
+  directives.get('connect-src')?.add('https://*.google-analytics.com');
+  directives.get('connect-src')?.add('https://*.analytics.google.com');
 }
 
-function allowApiBase(directives: Map<string, Set<string>>, apiBase?: string | null) {
-  if (!apiBase) {
+function allowConnectOrigin(directives: Map<string, Set<string>>, rawUrl?: string | null) {
+  if (!rawUrl) {
     return;
   }
   try {
-    const apiUrl = new URL(apiBase);
-    directives.get('connect-src')?.add(`${apiUrl.protocol}//${apiUrl.host}`);
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return;
+    }
+    directives.get('connect-src')?.add(`${parsed.protocol}//${parsed.host}`);
   } catch {
     // 잘못된 URL은 무시
   }
@@ -85,10 +92,11 @@ function formatDirectives(directives: Map<string, Set<string>>) {
  *   크리티컬 CSS와 폰트 FOUT 억제를 위해 인라인 스타일을 삽입함)
  * - relax 모드에서는 개발 편의를 위해 HMR/DevTools 관련 지시어를 추가한다.
  */
-export function buildCspDirective({ nonce, relaxCsp, analyticsId, apiBase }: CspOptions): string {
+export function buildCspDirective({ nonce, relaxCsp, analyticsId, apiBase, sentryDsn }: CspOptions): string {
   const directives = createBaseDirectives();
   allowAnalytics(directives, analyticsId);
-  allowApiBase(directives, apiBase);
+  allowConnectOrigin(directives, apiBase);
+  allowConnectOrigin(directives, sentryDsn);
 
   if (relaxCsp) {
     applyRelaxedDirectives(directives);

@@ -25,8 +25,8 @@ const event = {
   id: 1,
   title: '서강 동문 모임',
   location: '서강대학교',
-  starts_at: '2026-08-01T09:00:00+09:00',
-  ends_at: '2026-08-01T11:00:00+09:00',
+  starts_at: '2099-08-01T09:00:00+09:00',
+  ends_at: '2099-08-01T11:00:00+09:00',
   capacity: 50,
   description: '함께 만나는 자리입니다.',
 };
@@ -81,5 +81,64 @@ describe('행사 참여 사용자 여정', () => {
 
     expect(screen.getByRole('heading', { name: '행사를 찾지 못했습니다.' })).toBeInTheDocument();
     expect(getEventMock).not.toHaveBeenCalled();
+  });
+
+  it('RSVP 조회 실패(503) 시 미신청 문구를 함께 띄우지 않고 오류와 재조회만 안내한다', async () => {
+    getOptionalRsvpMock.mockRejectedValueOnce(new ApiError(503, 'Service unavailable'));
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('참여 상태를 확인하지 못했습니다.');
+    expect(screen.queryByText('아직 신청하지 않았어요')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '참여 신청하기' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '다시 확인하기' })).toBeInTheDocument();
+  });
+
+  it('정원 초과로 서버가 waitlist를 반환하면 대기 명단 등록 안내를 표시한다', async () => {
+    getOptionalRsvpMock.mockResolvedValueOnce(null).mockResolvedValue({ status: 'waitlist' });
+    upsertEventRsvpMock.mockResolvedValueOnce({ status: 'waitlist' });
+    renderPage();
+
+    expect(await screen.findByText('아직 신청하지 않았어요')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '참여 신청하기' }));
+
+    expect(await screen.findByText('정원이 마감되어 대기 명단에 등록되었습니다.')).toBeInTheDocument();
+  });
+
+  it('종료된 행사에서는 참여 신청 및 취소 버튼을 차단한다', async () => {
+    getEventMock.mockResolvedValue({
+      ...event,
+      starts_at: '2020-01-01T09:00:00+09:00',
+      ends_at: '2020-01-01T11:00:00+09:00',
+    });
+    getOptionalRsvpMock.mockResolvedValue(null);
+    renderPage();
+
+    expect(await screen.findByText(/이미 종료된 행사입니다/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '참여 신청하기' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '참여 취소' })).not.toBeInTheDocument();
+  });
+
+  it('화면을 연 채 종료 시각이 지나면 자동으로 신청 버튼을 닫고 클릭을 차단한다', async () => {
+    const endsSoon = new Date(Date.now() + 80).toISOString();
+    getEventMock.mockResolvedValue({
+      ...event,
+      starts_at: new Date(Date.now() - 60_000).toISOString(),
+      ends_at: endsSoon,
+    });
+    getOptionalRsvpMock.mockResolvedValue(null);
+    renderPage();
+
+    expect(await screen.findByRole('button', { name: '참여 신청하기' })).toBeInTheDocument();
+    expect(screen.getByText('진행 중')).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('종료')).toBeInTheDocument();
+        expect(screen.queryByText('진행 중')).not.toBeInTheDocument();
+        expect(screen.getByText(/이미 종료된 행사입니다/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '참여 신청하기' })).not.toBeInTheDocument();
+      },
+      { timeout: 1000 },
+    );
   });
 });

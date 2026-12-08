@@ -93,6 +93,7 @@ export default function ActivatePage() {
 
 type ActivationSetupProps = {
   busy: boolean;
+  confirmPassword: string;
   feedback: Feedback | null;
   hasLinkedToken: boolean;
   manualEntry: boolean;
@@ -100,6 +101,7 @@ type ActivationSetupProps = {
   status: string;
   token: string;
   codeInputRef: React.RefObject<HTMLInputElement | null>;
+  onConfirmPasswordChange: (value: string) => void;
   onManualEntry: () => void;
   onPasswordChange: (value: string) => void;
   onSubmit: (event: React.FormEvent) => void;
@@ -148,11 +150,23 @@ function ActivationInputForm(props: ActivationSetupProps) {
         minLength={8}
         autoComplete="new-password"
         type="password"
-        helperText="8자 이상, UTF-8 기준 72바이트 이하로 만들어 주세요."
+        helperText="8자 이상, 영문 72자(한글 약 24자) 이하로 만들어 주세요."
         aria-invalid={hasError}
         aria-describedby={hasError ? 'activation-feedback' : undefined}
         value={props.password}
         onChange={(event) => props.onPasswordChange(event.target.value)}
+      />
+      <Input
+        id="activation-password-confirm"
+        label="새 비밀번호 확인"
+        required
+        minLength={8}
+        autoComplete="new-password"
+        type="password"
+        aria-invalid={hasError}
+        aria-describedby={hasError ? 'activation-feedback' : undefined}
+        value={props.confirmPassword}
+        onChange={(event) => props.onConfirmPasswordChange(event.target.value)}
       />
       <Button loading={props.busy} size="lg" className="w-full">
         {props.busy ? '설정 중...' : '비밀번호 만들기 완료'}
@@ -186,6 +200,7 @@ function ActivateForm() {
   const linkedToken = params.get('token') ?? '';
   const [token, setToken] = useState(linkedToken);
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [manualEntry, setManualEntry] = useState(false);
@@ -205,8 +220,16 @@ function ActivateForm() {
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (password.length < 8) {
+      setFeedback({ tone: 'error', message: '새 비밀번호는 최소 8자 이상이어야 합니다.' });
+      return;
+    }
     if (!isPasswordWithinBcryptLimit(password)) {
       setFeedback({ tone: 'error', message: PASSWORD_TOO_LONG_MESSAGE });
+      return;
+    }
+    if (password !== confirmPassword) {
+      setFeedback({ tone: 'error', message: '새 비밀번호와 확인 입력이 일치하지 않습니다.' });
       return;
     }
     setBusy(true);
@@ -229,12 +252,14 @@ function ActivateForm() {
     <ActivationSetup
       busy={busy}
       codeInputRef={codeInputRef}
+      confirmPassword={confirmPassword}
       feedback={feedback}
       hasLinkedToken={hasLinkedToken}
       manualEntry={manualEntry}
       password={password}
       status={status}
       token={token}
+      onConfirmPasswordChange={setConfirmPassword}
       onManualEntry={() => setManualEntry(true)}
       onPasswordChange={setPassword}
       onSubmit={onSubmit}
