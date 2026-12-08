@@ -85,8 +85,6 @@ export default async function RootLayout({
   return (
     <html lang="ko" className={`${fontSans.variable} ${fontKopub.variable} ${fontSogang.variable} antialiased`}>
       <head>
-        {/* 이미지 CDN preconnect */}
-        <link rel="preconnect" href="https://cdn.jsdelivr.net" />
         <link rel="manifest" href="/manifest.json" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

@@ -80,8 +80,13 @@ const pushMock = vi.fn((url: string) => {
   currentSearchParams = new URLSearchParams(query);
 });
 
+const replaceMock = vi.fn((url: string) => {
+  const query = url.split('?')[1] ?? '';
+  currentSearchParams = new URLSearchParams(query);
+});
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: pushMock }),
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
   useSearchParams: () => currentSearchParams,
 }));
 

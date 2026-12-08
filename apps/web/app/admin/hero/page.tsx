@@ -114,16 +114,25 @@ export default function AdminHeroPage() {
         <header className="space-y-1">
           <h1 className="text-xl font-semibold">홈 배너(히어로) 관리</h1>
           <p className="text-sm text-text-secondary">
-            배너 지정/해제는 “게시물 관리”, “행사 관리”에서 하고, 여기서는 오버라이드/삭제를 관리합니다.
+            배너 지정/해제는 “게시물 관리”, “행사 관리”에서 하고, 여기서는 배너 문구·이미지 맞춤 설정과 삭제를 관리합니다.
           </p>
         </header>
 
         <p hidden={!query.isLoading} className="text-sm text-text-secondary">
           불러오는 중…
         </p>
-        <p hidden={!query.isError} className="text-sm text-state-error">
-          목록을 불러오지 못했습니다.
-        </p>
+        {query.isError ? (
+          <div role="alert" className="space-y-2 rounded border border-state-error-ring bg-state-error-subtle p-4 text-sm text-state-error">
+            <p>목록을 불러오지 못했습니다.</p>
+            <button
+              type="button"
+              onClick={() => void query.refetch()}
+              className="inline-flex min-h-11 items-center rounded border border-state-error-ring bg-white px-3 py-2 text-sm font-medium text-text-primary hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400"
+            >
+              다시 불러오기
+            </button>
+          </div>
+        ) : null}
 
         <div hidden={!showEmpty} className="rounded border border-neutral-border bg-white p-6 text-sm text-text-secondary">
           등록된 배너가 없습니다. 게시물/행사 관리에서 배너를 켜주세요.
@@ -137,7 +146,7 @@ export default function AdminHeroPage() {
                   <span className="font-medium text-text-primary">{targetLabel(item)}</span>
                   <a
                     href={targetHref(item)}
-                    className="text-xs text-text-secondary underline"
+                    className="inline-flex min-h-11 items-center px-1 text-xs text-text-secondary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400"
                     target="_blank"
                     rel="noreferrer"
                   >
@@ -147,46 +156,46 @@ export default function AdminHeroPage() {
                     <span className="rounded bg-neutral-subtle px-2 py-0.5 text-xs text-text-secondary">비노출</span>
                   ) : null}
                   {item.pinned ? (
-                    <span className="rounded bg-state-warning-subtle px-2 py-0.5 text-xs text-state-warning">상단 고정</span>
+                    <span className="rounded bg-state-warning-subtle px-2 py-0.5 text-xs font-medium text-state-warning">상단 고정</span>
                   ) : null}
                 </div>
                 <div className="text-xs text-text-muted">
-                  {item.title_override ? '제목 오버라이드' : '제목: 대상 값 사용'} ·{' '}
-                  {item.description_override ? '설명 오버라이드' : '설명: 대상 값 사용'} ·{' '}
-                  {item.image_override ? '이미지 오버라이드' : '이미지: 대상/기본값'}
+                  {item.title_override ? '배너 제목 별도 지정' : '제목: 대상 값 사용'} ·{' '}
+                  {item.description_override ? '배너 설명 별도 지정' : '설명: 대상 값 사용'} ·{' '}
+                  {item.image_override ? '배너 이미지 별도 지정' : '이미지: 대상/기본값'}
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-2 text-sm text-text-secondary">
+                <label className="inline-flex min-h-11 items-center gap-2 px-1 text-sm text-text-secondary">
                   <input
                     type="checkbox"
                     checked={item.enabled}
                     onChange={(e) => toggleMutation.mutate({ id: item.id, enabled: e.currentTarget.checked })}
                     disabled={toggleMutation.isPending}
-                    className="rounded border-neutral-border"
+                    className="h-5 w-5 rounded border-neutral-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400"
                   />
                   노출
                 </label>
-                <label className="flex items-center gap-2 text-sm text-text-secondary">
+                <label className="inline-flex min-h-11 items-center gap-2 px-1 text-sm text-text-secondary">
                   <input
                     type="checkbox"
                     checked={item.pinned}
                     onChange={(e) => toggleMutation.mutate({ id: item.id, pinned: e.currentTarget.checked })}
                     disabled={toggleMutation.isPending}
-                    className="rounded border-neutral-border"
+                    className="h-5 w-5 rounded border-neutral-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400"
                   />
                   상단 고정
                 </label>
                 <Link
                   href={`/admin/hero/${item.id}/edit`}
-                  className="rounded border border-neutral-border px-3 py-1.5 text-sm font-medium text-text-secondary hover:bg-surface-raised"
+                  className="inline-flex min-h-11 items-center rounded border border-neutral-border px-3 py-2 text-sm font-medium text-text-secondary hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400"
                 >
                   수정
                 </Link>
                 <button
                   type="button"
-                  className="rounded border border-state-error-ring px-3 py-1.5 text-sm font-medium text-state-error hover:bg-state-error-subtle"
+                  className="inline-flex min-h-11 items-center rounded border border-state-error-ring px-3 py-2 text-sm font-medium text-state-error hover:bg-state-error-subtle focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-state-error"
                   onClick={() => setDeleteTarget(item)}
                 >
                   삭제
@@ -199,7 +208,7 @@ export default function AdminHeroPage() {
         <div hidden={!hasItems} className="flex justify-between pt-2">
           <button
             type="button"
-            className="rounded border px-3 py-2 text-sm text-text-secondary hover:bg-surface-raised disabled:opacity-40"
+            className="inline-flex min-h-11 items-center rounded border px-3 py-2 text-sm text-text-secondary hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-40"
             onClick={() => setPage((p) => Math.max(0, p - 1))}
             disabled={page === 0 || query.isLoading}
           >
@@ -207,7 +216,7 @@ export default function AdminHeroPage() {
           </button>
           <button
             type="button"
-            className="rounded border px-3 py-2 text-sm text-text-secondary hover:bg-surface-raised disabled:opacity-40"
+            className="inline-flex min-h-11 items-center rounded border px-3 py-2 text-sm text-text-secondary hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-40"
             onClick={() => setPage((p) => p + 1)}
             disabled={!hasMore || query.isLoading}
           >

@@ -212,7 +212,7 @@ export default function HomeHeroCarousel() {
               </p>
               <HeroTitle title={slide.title} />
               {slide.unpublished && canPreviewUnpublished ? (
-                <span className="mt-3 w-fit rounded-md bg-state-warning px-2 py-1 text-caption font-semibold text-black">
+                <span className="mt-3 w-fit rounded-md bg-state-warning px-2 py-1 text-caption font-semibold text-white">
                   관리자 미리보기
                 </span>
               ) : null}

@@ -77,6 +77,9 @@ describe('첫 로그인 설정 화면', () => {
     fireEvent.change(screen.getByLabelText('새 비밀번호'), {
       target: { value: 'safe-password' },
     });
+    fireEvent.change(screen.getByLabelText('새 비밀번호 확인'), {
+      target: { value: 'safe-password' },
+    });
     fireEvent.click(screen.getByRole('button', { name: '비밀번호 만들기 완료' }));
 
     await waitFor(() => {
@@ -97,6 +100,9 @@ describe('첫 로그인 설정 화면', () => {
     fireEvent.change(screen.getByLabelText('새 비밀번호'), {
       target: { value: 'safe-password' },
     });
+    fireEvent.change(screen.getByLabelText('새 비밀번호 확인'), {
+      target: { value: 'safe-password' },
+    });
     fireEvent.click(screen.getByRole('button', { name: '비밀번호 만들기 완료' }));
 
     await waitFor(() => {
@@ -114,6 +120,9 @@ describe('첫 로그인 설정 화면', () => {
     fireEvent.change(screen.getByLabelText('새 비밀번호'), {
       target: { value: 'safe-password' },
     });
+    fireEvent.change(screen.getByLabelText('새 비밀번호 확인'), {
+      target: { value: 'safe-password' },
+    });
     fireEvent.click(screen.getByRole('button', { name: '비밀번호 만들기 완료' }));
 
     await waitFor(() => {
@@ -123,5 +132,21 @@ describe('첫 로그인 설정 화면', () => {
       token: 'valid-token',
       password: 'safe-password',
     });
+  });
+
+  it('새 비밀번호와 확인 입력이 다르면 요청하지 않고 오류를 안내한다', () => {
+    activationToken = 'valid-token';
+    render(<ActivatePage />);
+
+    fireEvent.change(screen.getByLabelText('새 비밀번호'), {
+      target: { value: 'safe-password' },
+    });
+    fireEvent.change(screen.getByLabelText('새 비밀번호 확인'), {
+      target: { value: 'other-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '비밀번호 만들기 완료' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('일치하지 않습니다');
+    expect(activateMock).not.toHaveBeenCalled();
   });
 });

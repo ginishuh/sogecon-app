@@ -164,6 +164,7 @@ export default function AdminMembersPage() {
           isPending={model.updateMutation.isPending}
           isLoading={model.listQuery.isLoading}
           isError={model.listQuery.isError}
+          onRetry={() => void model.listQuery.refetch()}
           onToggle={model.toggleRole}
           onSave={model.saveRoles}
         />

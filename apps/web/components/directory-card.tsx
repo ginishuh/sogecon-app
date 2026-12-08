@@ -25,7 +25,7 @@ export default function DirectoryCard({ member, onClick }: Props) {
       }}
       tabIndex={onClick ? 0 : undefined}
       role={onClick ? 'button' : undefined}
-      aria-label={onClick ? `${member.name} 상세 정보 보기` : undefined}
+      aria-label={onClick ? `${member.name} (${member.cohort}기) 상세 정보 보기` : undefined}
     >
       <header className="flex items-start gap-4">
         {member.avatar_url ? (

@@ -62,6 +62,34 @@ const PHONE_ERROR =
   '전화번호는 숫자, +, -, 공백으로만 7~20자 입력해주세요.';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const COMPACT_DATE_PATTERN = /^(\d{4})(\d{2})(\d{2})$/;
+const BIRTH_DATE_ERROR = '생일은 YYYY-MM-DD 또는 숫자 8자리(예: 19900101)의 올바른 날짜로 입력해주세요.';
+
+export function normalizeBirthDate(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const compact = COMPACT_DATE_PATTERN.exec(trimmed);
+  if (compact) {
+    return `${compact[1]}-${compact[2]}-${compact[3]}`;
+  }
+  return trimmed;
+}
+
+function isValidIsoDate(value: string): boolean {
+  const match = ISO_DATE_PATTERN.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
 
 export function validateProfileForm(form: ProfileForm): ProfileErrors {
   const errors: ProfileErrors = {};
@@ -69,6 +97,11 @@ export function validateProfileForm(form: ProfileForm): ProfileErrors {
   const email = form.email.trim();
   if (email && !EMAIL_PATTERN.test(email)) {
     errors.email = '올바른 이메일 형식을 입력해주세요.';
+  }
+
+  const birthDate = normalizeBirthDate(form.birth_date);
+  if (birthDate && !isValidIsoDate(birthDate)) {
+    errors.birth_date = BIRTH_DATE_ERROR;
   }
 
   const phone = form.phone.trim();
@@ -112,7 +145,7 @@ export function buildProfilePayload(
     ...(emailTouched ? { email } : {}),
     major: optional(form.major),
     visibility: form.visibility,
-    birth_date: optional(form.birth_date),
+    birth_date: normalizeBirthDate(form.birth_date),
     birth_lunar: !!form.birth_lunar,
     phone: optional(form.phone),
     company: optional(form.company),

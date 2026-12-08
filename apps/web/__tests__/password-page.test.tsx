@@ -46,7 +46,7 @@ describe('비밀번호 변경 화면', () => {
     fireEvent.click(screen.getByRole('button', { name: '비밀번호 변경하기' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      '비밀번호는 UTF-8 기준 72바이트 이하여야 합니다.',
+      '비밀번호가 너무 깁니다. 영문 72자(한글 약 24자) 이하로 입력해 주세요.',
     );
     expect(changePasswordMock).not.toHaveBeenCalled();
   });
