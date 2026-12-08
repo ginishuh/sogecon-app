@@ -24,6 +24,7 @@ from starlette.types import ASGIApp
 
 from . import models, models_directory_view
 from .config import get_settings
+from .csrf import CsrfOriginMiddleware
 from .db import dispose_engine
 from .error_messages import (
     code_and_detail_from_http_detail,
@@ -203,14 +204,6 @@ def _install_openapi_problem_details() -> None:
     setattr(app, "openapi", custom_openapi)
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 # Session cookies (for admin auth)
 # - 기본: APP_ENV == 'prod'일 때 Secure 적용
 # - 별도 도메인(크로스 사이트) 전환 시에는
@@ -221,15 +214,6 @@ _same_site: SameSite = cast(SameSite, settings.cookie_same_site)
 _secure_default = settings.app_env == "prod"
 _https_only = (
     settings.cookie_secure if settings.cookie_secure is not None else _secure_default
-)
-
-app.add_middleware(
-    SessionMiddleware,
-    secret_key=settings.jwt_secret,
-    same_site=_same_site,
-    https_only=_https_only,
-    domain=settings.cookie_domain or None,
-    max_age=settings.session_max_age or None,  # 0이면 세션 쿠키
 )
 
 media_root = Path(settings.media_root)
@@ -297,9 +281,6 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
-app.add_middleware(RequestContextMiddleware)
-app.add_middleware(SecurityHeadersMiddleware)
-
 # Rate limiting (per-IP; default from settings)
 limiter = create_limiter(settings)
 app.state.limiter = limiter
@@ -341,10 +322,31 @@ def unhandled_exception_handler(request: Request, exc: Exception) -> Response:
 
 
 app.add_exception_handler(Exception, unhandled_exception_handler)
-app.add_middleware(SlowAPIMiddleware)
 
-# Gzip 압축 (1KB 이상 응답에 적용, 30-70% 크기 감소)
-# LIFO 순서: 마지막에 추가해야 응답 압축이 가장 먼저 실행됨
+# Starlette 미들웨어는 LIFO 순서로 실행된다(마지막 등록이 가장 바깥).
+# 실행 순서(요청 기준):
+# GZip → RequestContext → SecurityHeaders → CORS → SlowAPI → Session → CsrfOrigin
+# - OPTIONS preflight는 SlowAPI를 소비하지 않고 CORS가 즉시 응답
+# - SlowAPI 429 / CSRF 403 응답에도 CORS·보안 헤더·X-Request-Id가 포함됨
+app.add_middleware(CsrfOriginMiddleware)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=settings.jwt_secret,
+    same_site=_same_site,
+    https_only=_https_only,
+    domain=settings.cookie_domain or None,
+    max_age=settings.session_max_age or None,  # 0이면 세션 쿠키
+)
+app.add_middleware(SlowAPIMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestContextMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 

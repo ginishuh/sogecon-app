@@ -17,16 +17,12 @@ def _seed_members(n: int = 5) -> None:
 
     async def _do_seed() -> None:
         async for db in override():
-            # clear existing for deterministic results
-            await db.execute(delete(models.Member))
+            # clear other members while keeping logged-in member001 auth intact
+            await db.execute(
+                delete(models.Member).where(models.Member.student_id != "member001")
+            )
             # seed
             payloads = [
-                dict(
-                    student_id="member001",
-                    email="member001@example.com",
-                    name="Directory Viewer",
-                    cohort=99,
-                ),
                 dict(
                     student_id="alice001",
                     email="a@example.com",

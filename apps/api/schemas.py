@@ -103,6 +103,7 @@ class MemberRead(MemberBase):
 
 class MemberUpdate(BaseModel):
     email: EmailStr | None = None
+    current_password: str | None = None
     major: str | None = None
     visibility: VisibilityLiteral | None = None
     birth_date: str | None = None
@@ -118,11 +119,11 @@ class MemberUpdate(BaseModel):
 
     @field_validator("email", mode="before")
     @classmethod
-    def _normalize_email(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        trimmed = value.strip().lower()
-        return trimmed if trimmed else None
+    def _normalize_email(cls, value: object) -> object:
+        cleaned = value.strip().lower() if isinstance(value, str) else value
+        if cleaned is None or cleaned == "":
+            raise ValueError("이메일은 비워둘 수 없습니다.")
+        return cleaned
 
     @field_validator("phone", "company_phone")
     @classmethod
@@ -552,9 +553,7 @@ class RSVPRead(RSVPBase):
     @field_validator("status", mode="before")
     @classmethod
     def _status_from_enum(cls, v: object) -> object:
-        if isinstance(v, enum.Enum):
-            return v.value
-        return v
+        return v.value if isinstance(v, enum.Enum) else v
 
 
 ProfileChangeFieldLiteral = Literal["name", "cohort"]

@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, cast
+from urllib.parse import urlsplit
 
 from pywebpush import WebPushException, webpush
 from requests.exceptions import RequestException
@@ -247,6 +248,32 @@ async def delete_subscription(
         raise _ownership_error() from exc
 
 
+_PUSH_URL_MAX_LEN = 512
+_ASCII_CTRL_MAX = 0x20
+_ASCII_DEL = 0x7F
+
+
+def validate_push_url(raw: str | None) -> str | None:
+    """푸시 알림 클릭 대상 URL은 same-origin 상대 경로(`/...`)만 허용한다."""
+    if raw is None:
+        return None
+    trimmed = raw.strip()
+    if not trimmed:
+        return None
+    if (
+        len(trimmed) > _PUSH_URL_MAX_LEN
+        or not trimmed.startswith("/")
+        or trimmed.startswith("//")
+        or "\\" in trimmed
+        or any(ord(ch) < _ASCII_CTRL_MAX or ord(ch) == _ASCII_DEL for ch in trimmed)
+    ):
+        raise ValueError("알림 링크는 '/'로 시작하는 내부 경로만 허용됩니다.")
+    parsed = urlsplit(trimmed)
+    if parsed.scheme or parsed.netloc:
+        raise ValueError("알림 링크는 '/'로 시작하는 내부 경로만 허용됩니다.")
+    return trimmed
+
+
 async def send_to_all(
     db: AsyncSession,
     provider: PushProvider,
@@ -255,8 +282,20 @@ async def send_to_all(
     body: str,
     url: str | None = None,
 ) -> SendResult:
+    try:
+        safe_url = validate_push_url(url)
+    except ValueError as exc:
+        raise ApiError(
+            code="invalid_push_url",
+            detail=str(exc),
+            status=422,
+        ) from exc
     subs = await repo.list_active_subscriptions(db)
-    payload = {"title": title, "body": body, **({"url": url} if url else {})}
+    payload = {
+        "title": title,
+        "body": body,
+        **({"url": safe_url} if safe_url else {}),
+    }
     return await _send_to_subscriptions(db, provider, subs, payload)
 
 

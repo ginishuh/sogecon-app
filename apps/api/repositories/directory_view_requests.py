@@ -19,6 +19,18 @@ async def get_by_id(
     return await db.get(DirectoryViewRequest, request_id)
 
 
+async def get_by_id_for_update(
+    db: AsyncSession, request_id: int
+) -> DirectoryViewRequest | None:
+    stmt = (
+        select(DirectoryViewRequest)
+        .where(DirectoryViewRequest.id == request_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return (await db.execute(stmt)).scalars().first()
+
+
 async def get_pair(
     db: AsyncSession, *, requester_id: int, target_id: int
 ) -> DirectoryViewRequest | None:
@@ -60,6 +72,7 @@ async def _list_incoming_status(
         .where(
             DirectoryViewRequest.target_id == target_id,
             DirectoryViewRequest.status == status,
+            requester.status == "active",
         )
         .order_by(
             DirectoryViewRequest.created_at.desc(),

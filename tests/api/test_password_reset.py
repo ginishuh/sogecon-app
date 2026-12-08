@@ -289,7 +289,7 @@ async def test_concurrent_confirms_with_same_token_only_one_succeeds(
         await session.commit()
         break
     token = password_reset_service.create_password_reset_token(
-        student_id="race001", password_hash=old_hash
+        student_id="race001", password_hash=old_hash, email="race@example.com"
     )
 
     # 두 요청이 모두 기존 해시를 읽은 뒤에야 진행하도록 맞춰 경합을 재현한다.

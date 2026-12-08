@@ -41,6 +41,7 @@ RESET_LINK_INVALID_CODE = "invalid_or_expired_reset_token"
 class PasswordResetPayload:
     student_id: str
     fingerprint: str
+    email_fingerprint: str
 
 
 def _serializer(settings: Settings) -> URLSafeTimedSerializer:
@@ -60,14 +61,33 @@ def password_hash_fingerprint(password_hash: str, settings: Settings) -> str:
     return digest[:32]
 
 
+def email_fingerprint(email: str | None, settings: Settings) -> str:
+    """현재 정규화 이메일 주소에 재설정 토큰을 묶는 지문.
+
+    복구 이메일이 다른 주소로 바뀌면 기존 주소로 나간 링크는 즉시 불일치한다.
+    """
+    normalized = _normalize_email(email)
+    digest = hmac.new(
+        settings.jwt_secret.encode("utf-8"),
+        f"{RESET_SIGNER_NAMESPACE}:email:{normalized}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return digest[:32]
+
+
 def create_password_reset_token(
-    *, student_id: str, password_hash: str, settings: Settings | None = None
+    *,
+    student_id: str,
+    password_hash: str,
+    email: str | None = None,
+    settings: Settings | None = None,
 ) -> str:
     current = settings or get_settings()
     return _serializer(current).dumps(
         {
             "student_id": student_id,
             "fp": password_hash_fingerprint(password_hash, current),
+            "efp": email_fingerprint(email, current),
         }
     )
 
@@ -94,9 +114,18 @@ def load_password_reset_payload(
     data = cast(dict[str, object], data_raw)
     student_id = data.get("student_id")
     fingerprint = data.get("fp")
-    if not isinstance(student_id, str) or not isinstance(fingerprint, str):
+    email_fp = data.get("efp")
+    if (
+        not isinstance(student_id, str)
+        or not isinstance(fingerprint, str)
+        or not isinstance(email_fp, str)
+    ):
         raise _invalid_token()
-    return PasswordResetPayload(student_id=student_id, fingerprint=fingerprint)
+    return PasswordResetPayload(
+        student_id=student_id,
+        fingerprint=fingerprint,
+        email_fingerprint=email_fp,
+    )
 
 
 def _normalize_email(value: str | None) -> str:
@@ -143,6 +172,7 @@ async def prepare_password_reset_email(
     token = create_password_reset_token(
         student_id=cast(str, member.student_id),
         password_hash=cast(str, creds.password_hash),
+        email=member_email,
         settings=settings,
     )
     return email_service.build_password_reset_message(
@@ -178,13 +208,19 @@ async def confirm_password_reset(
     consume_limit(limiter_login, request, settings.rate_limit_login)
 
     payload = load_password_reset_payload(token, settings)
-    member, creds = await auth_repo.get_member_with_auth_by_student_id(
+    # Member → MemberAuth 고정 순서로 잠근 뒤 이메일·상태·해시를 확인하고 커밋한다.
+    member, creds = await auth_repo.get_member_with_auth_for_update(
         db, payload.student_id
     )
     if member is None or creds is None:
         raise _invalid_token()
     expected = password_hash_fingerprint(cast(str, creds.password_hash), settings)
-    if not hmac.compare_digest(expected, payload.fingerprint):
+    expected_email_fp = email_fingerprint(
+        cast(str | None, member.email), settings
+    )
+    password_ok = hmac.compare_digest(expected, payload.fingerprint)
+    email_ok = hmac.compare_digest(expected_email_fp, payload.email_fingerprint)
+    if not password_ok or not email_ok:
         raise _invalid_token()
     if cast(str, member.status) != "active":
         raise ApiError(code="member_not_active", detail="member_not_active", status=403)

@@ -122,6 +122,7 @@ def _build_member_conditions(
     if viewer_student_id is not None:
         _viewer, viewer_cohort, _viewer_id = _viewer_aliases(viewer_student_id)
         conds.append(viewer_cohort.is_not(None))
+        conds.append(models.Member.status == "active")
     elif filters.get('exclude_private', True):
         conds.append(models.Member.visibility != models.Visibility.PRIVATE)
     return conds
@@ -402,6 +403,7 @@ async def update_member_profile_admin(
         raise NotFoundError(code="member_not_found", detail="Member not found")
 
     updates = data.model_dump(exclude_unset=True)
+    updates.pop("current_password", None)
     if "visibility" in updates and updates["visibility"] is not None:
         updates["visibility"] = models.Visibility(updates["visibility"])
     if "birth_lunar" in updates and updates["birth_lunar"] is not None:
@@ -426,6 +428,7 @@ async def update_member_profile(
         raise NotFoundError(code="member_not_found", detail="Member not found")
 
     updates = data.model_dump(exclude_unset=True)
+    updates.pop("current_password", None)
     if "visibility" in updates and updates["visibility"] is not None:
         updates["visibility"] = models.Visibility(updates["visibility"])  # normalize
     if "birth_lunar" in updates and updates["birth_lunar"] is not None:

@@ -59,7 +59,7 @@ def test_member_activate_and_login(admin_login: TestClient) -> None:
     _, token = _create_signup_and_approve(admin_login, "abc1")
 
     res = admin_login.post(
-        "/auth/member/activate", json={"token": token, "password": "pw1"}
+        "/auth/member/activate", json={"token": token, "password": "password1"}
     )
     assert res.status_code == HTTPStatus.OK
 
@@ -70,7 +70,7 @@ def test_member_activate_and_login(admin_login: TestClient) -> None:
     # change password with member session
     res2 = admin_login.post(
         "/auth/member/change-password",
-        json={"current_password": "pw1", "new_password": "pw2"},
+        json={"current_password": "password1", "new_password": "password2"},
     )
     assert res2.status_code == HTTPStatus.OK
 
@@ -97,7 +97,7 @@ def test_member_activate_and_login(admin_login: TestClient) -> None:
 def test_member_activate_invalid_token_401(admin_login: TestClient) -> None:
     res = admin_login.post(
         "/auth/member/activate",
-        json={"token": "bad", "password": "pw"},
+        json={"token": "bad", "password": "password1"},
     )
     assert res.status_code == HTTPStatus.UNAUTHORIZED
     assert_problem_code(res.json(), "invalid_or_expired_activation_token")
@@ -126,7 +126,7 @@ def test_member_activate_pending_blocked_401(admin_login: TestClient) -> None:
     )
     res = admin_login.post(
         "/auth/member/activate",
-        json={"token": token, "password": "pw"},
+        json={"token": token, "password": "password1"},
     )
     assert res.status_code == HTTPStatus.UNAUTHORIZED
     assert_problem_code(res.json(), "invalid_or_expired_activation_token")
@@ -136,12 +136,12 @@ def test_member_activate_already_used_409(admin_login: TestClient) -> None:
     _, token = _create_signup_and_approve(admin_login, "abc-reuse")
 
     first = admin_login.post(
-        "/auth/member/activate", json={"token": token, "password": "pw1"}
+        "/auth/member/activate", json={"token": token, "password": "password1"}
     )
     assert first.status_code == HTTPStatus.OK
 
     second = admin_login.post(
-        "/auth/member/activate", json={"token": token, "password": "pw2"}
+        "/auth/member/activate", json={"token": token, "password": "password2"}
     )
     assert second.status_code == HTTPStatus.CONFLICT
     assert_problem_code(second.json(), "activation_already_used")
@@ -160,7 +160,7 @@ def test_member_activate_expired_token_401(
     time.sleep(2.2)
     res = admin_login.post(
         "/auth/member/activate",
-        json={"token": token, "password": "pw"},
+        json={"token": token, "password": "password1"},
     )
     assert res.status_code == HTTPStatus.UNAUTHORIZED
     assert_problem_code(res.json(), "invalid_or_expired_activation_token")

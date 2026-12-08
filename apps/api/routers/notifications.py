@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, HttpUrl, field_validator
 from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,6 +95,11 @@ class SendPushPayload(BaseModel):
     title: str
     body: str
     url: str | None = None
+
+    @field_validator("url")
+    @classmethod
+    def _validate_url(cls, value: str | None) -> str | None:
+        return notif_svc.validate_push_url(value)
 
 
 @router.post("/admin/notifications/send", status_code=202)

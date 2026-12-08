@@ -248,15 +248,21 @@ def test_admin_permission_required(member_login: TestClient) -> None:
 
 
 def test_email_update_success(member_login: TestClient) -> None:
-    """PUT /me/ email 수정 성공."""
-    res = member_login.put("/me/", json={"email": "new@example.com"})
+    """PUT /me/ email 수정 성공 (현재 비밀번호 재인증 포함)."""
+    res = member_login.put(
+        "/me/",
+        json={"email": "new@example.com", "current_password": "memberpass"},
+    )
     assert res.status_code == HTTPStatus.OK
     assert res.json()["email"] == "new@example.com"
 
 
 def test_email_duplicate_409(_seed_other_member: TestClient) -> None:
     """중복 이메일 → 409."""
-    res = _seed_other_member.put("/me/", json={"email": "taken@example.com"})
+    res = _seed_other_member.put(
+        "/me/",
+        json={"email": "taken@example.com", "current_password": "memberpass"},
+    )
     assert res.status_code == HTTPStatus.CONFLICT
     assert res.json()["code"] == "member_email_already_in_use"
 

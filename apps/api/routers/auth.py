@@ -96,16 +96,8 @@ class PasswordResetConfirmPayload(BaseModel):
 async def login(
     payload: LoginPayload, request: Request, db: AsyncSession = Depends(get_db)
 ) -> dict[str, str]:
-    """통합 로그인 (MemberAuth 단일 경로).
-
-    레이트리밋은 이 라우터에서 1회만 차감 (서비스 함수에서는 skip).
-    """
-    settings = get_settings()
-    consume_limit(limiter_login, request, settings.rate_limit_login)
-
-    return await login_member(
-        db, request, payload.student_id, payload.password, skip_rate_limit=True
-    )
+    """통합 로그인 (MemberAuth 단일 경로, /auth/member/login과 동일 버킷 공유)."""
+    return await login_member(db, request, payload.student_id, payload.password)
 
 
 @router.post("/logout", status_code=204)
@@ -140,9 +132,17 @@ async def member_login(
 )
 async def member_signup(
     payload: schemas.SignupRequestCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> schemas.SignupRequestRead:
     """신규 가입신청 생성."""
+    settings = get_settings()
+    consume_limit(
+        limiter_login,
+        request,
+        settings.rate_limit_signup,
+        scope="member_signup",
+    )
     row = await signup_service.create_signup_request(db, payload)
     return schemas.SignupRequestRead.model_validate(row)
 
