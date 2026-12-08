@@ -9,14 +9,15 @@ export interface TabItem {
 
 export interface TabsProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'> {
   items: TabItem[];
+  index?: number;
   defaultIndex?: number;
   onChange?: (index: number) => void;
   variant?: 'default' | 'editorial';
 }
 
 /** 접근성 탭 — 키보드 좌/우/홈/엔드, aria-selected/controls 연결 */
-export function Tabs({ items, defaultIndex = 0, onChange, className, variant = 'default', ...rest }: TabsProps) {
-  const [index, setIndex] = useState(() => {
+export function Tabs({ items, index: controlledIndex, defaultIndex = 0, onChange, className, variant = 'default', ...rest }: TabsProps) {
+  const [uncontrolledIndex, setUncontrolledIndex] = useState(() => {
     const firstEnabled = items.findIndex((t) => !t.disabled);
     const isValidDefault =
       defaultIndex >= 0 &&
@@ -25,17 +26,20 @@ export function Tabs({ items, defaultIndex = 0, onChange, className, variant = '
     if (isValidDefault) return defaultIndex;
     return firstEnabled >= 0 ? firstEnabled : 0;
   });
+  const index = controlledIndex ?? uncontrolledIndex;
   const uid = useId();
   const tabsRef = useRef<Array<HTMLButtonElement | null>>([]);
 
   const selectIndex = useCallback(
     (target: number) => {
       const idx = Math.max(0, Math.min(items.length - 1, target));
-      setIndex(idx);
+      if (controlledIndex === undefined) {
+        setUncontrolledIndex(idx);
+      }
       onChange?.(idx);
       tabsRef.current[idx]?.focus();
     },
-    [items.length, onChange],
+    [controlledIndex, items.length, onChange],
   );
 
   const move = useCallback(
@@ -122,7 +126,9 @@ export function Tabs({ items, defaultIndex = 0, onChange, className, variant = '
                   ].join(' ')}
               onClick={() => {
                 if (t.disabled) return;
-                setIndex(i);
+                if (controlledIndex === undefined) {
+                  setUncontrolledIndex(i);
+                }
                 onChange?.(i);
               }}
             >

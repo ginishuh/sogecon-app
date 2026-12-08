@@ -50,6 +50,15 @@ describe('validateProfileForm', () => {
       '부서는 1~80자 이내로 입력해주세요.'
     );
   });
+
+  it('숫자 8자리 생일을 YYYY-MM-DD로 정규화하고 잘못된 날짜를 거부한다', () => {
+    expect(validateProfileForm(createForm({ birth_date: '19900101' }))).toEqual({});
+    expect(buildProfilePayload(createForm({ birth_date: '19900101' })).birth_date).toBe('1990-01-01');
+    expect(validateProfileForm(createForm({ birth_date: '1990-02-28' }))).toEqual({});
+    expect(validateProfileForm(createForm({ birth_date: '1990-02-30' })).birth_date).toBeDefined();
+    expect(validateProfileForm(createForm({ birth_date: '19901340' })).birth_date).toBeDefined();
+    expect(validateProfileForm(createForm({ birth_date: '1990/01/01' })).birth_date).toBeDefined();
+  });
 });
 
 describe('buildProfilePayload', () => {

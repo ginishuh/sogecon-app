@@ -243,10 +243,11 @@ describe('Onboarding happy path (CDP E2E)', () => {
     expect(clickedApprove).toBe(true);
 
     await page.waitForFunction(() => document.body.textContent?.includes('최근 발급 대상'));
-    await page.waitForFunction(() => document.body.textContent?.includes('토큰 복사'));
+    await page.waitForFunction(() => document.body.textContent?.includes('코드 복사'));
 
     await page.goto(`${WEB_BASE_URL}/activate?token=${ACTIVATE_TOKEN}`, { waitUntil: 'networkidle0' });
-    await fillFieldByLabel(page, '비밀번호', 'new-password-1234');
+    await fillFieldByLabel(page, '새 비밀번호', 'new-password-1234');
+    await fillFieldByLabel(page, '새 비밀번호 확인', 'new-password-1234');
     const clickedActivate = await page.$$eval('button', (buttons) => {
       const target = buttons.find((button) => (button.textContent || '').trim() === '비밀번호 만들기 완료');
       if (!target) return false;

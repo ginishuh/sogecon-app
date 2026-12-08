@@ -12,12 +12,9 @@ import { ButtonLink } from '../../../../components/ui/button-link';
 import { FIELD_CONTROL } from '../../../../components/ui/styles';
 import { useAuth } from '../../../../hooks/useAuth';
 import { ApiError } from '../../../../lib/api';
+import { fromKstDateTimeLocal } from '../../../../lib/date-utils';
 import { apiErrorToMessage } from '../../../../lib/error-map';
 import { createEvent } from '../../../../services/events';
-
-function toIso(value: string) {
-  return new Date(value).toISOString();
-}
 
 function isValidCapacity(value: number | ''): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -36,16 +33,23 @@ export default function AdminNewEventPage() {
   const [endsAt, setEndsAt] = useState('');
   const [description, setDescription] = useState('');
 
+  const startsAtIso = fromKstDateTimeLocal(startsAt);
+  const endsAtIso = fromKstDateTimeLocal(endsAt);
+
   const mutation = useMutation({
-    mutationFn: () =>
-      createEvent({
+    mutationFn: () => {
+      if (!startsAtIso || !endsAtIso) {
+        return Promise.reject(new Error('invalid_event_datetime'));
+      }
+      return createEvent({
         title,
         location,
         capacity: isValidCapacity(capacity) ? capacity : 0,
-        starts_at: toIso(startsAt),
-        ends_at: toIso(endsAt),
+        starts_at: startsAtIso,
+        ends_at: endsAtIso,
         description: description.trim() ? description.trim() : undefined,
-      }),
+      });
+    },
     onSuccess: () => {
       show('행사가 생성되었습니다.', { type: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['admin-events'] });
@@ -66,8 +70,8 @@ export default function AdminNewEventPage() {
     title.trim().length > 0 &&
     location.trim().length > 0 &&
     isValidCapacity(capacity) &&
-    startsAt.length > 0 &&
-    endsAt.length > 0;
+    startsAtIso !== null &&
+    endsAtIso !== null;
 
   if (status !== 'authorized') return <AdminAuthState status={status} />;
 
@@ -149,6 +153,7 @@ export default function AdminNewEventPage() {
               />
             </label>
           </div>
+          <p className="text-xs text-text-muted">시작·종료 일시는 한국시간(KST) 기준으로 저장됩니다.</p>
 
           <div className="flex gap-2 pt-2">
             <Button

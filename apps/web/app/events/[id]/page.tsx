@@ -11,7 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getEvent, type Event, upsertEventRsvp, type RSVPLiteral } from '../../../services/events';
 import { getOptionalRsvp, type RSVP } from '../../../services/rsvps';
 import { ApiError } from '../../../lib/api';
@@ -75,6 +75,13 @@ export default function EventDetailPage() {
 
   const event = eventQuery.data!;
 
+  return <EventDetailContent event={event} eventId={id} />;
+}
+
+function EventDetailContent({ event, eventId }: { event: Event; eventId: number }) {
+  const { nowMs, isEnded } = useEventClock(event.ends_at);
+  const eventStatus = getEventStatus(event, new Date(nowMs));
+
   return (
     <article className="mx-auto max-w-4xl space-y-7">
       <Link href="/events" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-text-secondary no-underline hover:bg-brand-50 hover:text-brand-700 hover:no-underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-500">
@@ -84,7 +91,7 @@ export default function EventDetailPage() {
         <p className="text-sm font-semibold text-brand-700">동문 행사</p>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <h1 className="max-w-3xl font-heading text-3xl font-semibold leading-tight text-text-primary sm:text-4xl">{event.title}</h1>
-          <Badge variant={getEventStatus(event).variant}>{getEventStatus(event).label}</Badge>
+          <Badge variant={eventStatus.variant}>{eventStatus.label}</Badge>
         </div>
       </header>
       <dl className="grid overflow-hidden rounded-2xl border border-neutral-border bg-surface-raised text-sm text-text-secondary sm:grid-cols-3">
@@ -109,7 +116,7 @@ export default function EventDetailPage() {
         </section>
       )}
 
-      <RsvpPanel eventId={id} />
+      <RsvpPanel eventId={eventId} endsAt={event.ends_at} isEnded={isEnded} />
     </article>
   );
 }
@@ -128,12 +135,21 @@ function makeRsvpQueryFn(memberId: number | null, eventId: number) {
 }
 
 function makeRsvpMutationFn(memberId: number | null, eventId: number) {
-  return async (status: RSVPLiteral) => {
+  return async (status: RSVPLiteral): Promise<RSVP | undefined> => {
     if (memberId == null) {
       throw new Error('member_id_missing');
     }
-    await upsertEventRsvp(eventId, status);
+    return upsertEventRsvp(eventId, status);
   };
+}
+
+function resolveRsvpSuccessMessage(
+  saved: RSVP | undefined,
+  requestedStatus: RSVPLiteral,
+): string {
+  if (requestedStatus === 'cancel') return '행사 참여를 취소했습니다.';
+  if (saved?.status === 'waitlist') return '정원이 마감되어 대기 명단에 등록되었습니다.';
+  return '행사 참여 신청이 완료되었습니다.';
 }
 
 function errorToMessage(e: unknown): string {
@@ -146,19 +162,37 @@ function errorToMessage(e: unknown): string {
 function RsvpStatusBlock({
   authStatus,
   isAuthorized,
+  hasQueryError,
   rsvp,
   isQueryLoading,
+  isEnded,
   eventId,
+  onRetryAuth,
+  onRetryRsvp,
 }: {
   authStatus: ReturnType<typeof useAuth>['status'];
   isAuthorized: boolean;
+  hasQueryError: boolean;
   rsvp: RSVP | null | undefined;
   isQueryLoading: boolean;
+  isEnded: boolean;
   eventId: number;
+  onRetryAuth: () => void;
+  onRetryRsvp: () => void;
 }) {
   if (authStatus === 'loading') return <p role="status" className="text-sm text-text-muted">로그인 상태를 확인하는 중…</p>;
-  if (authStatus === 'error') return <div role="alert" className="space-y-2 text-sm text-state-error"><p>로그인 상태를 확인하지 못했습니다.</p><Button variant="secondary" onClick={() => window.location.reload()}>다시 확인하기</Button></div>;
+  if (authStatus === 'error') {
+    return (
+      <div role="alert" className="space-y-2 text-sm text-state-error">
+        <p>로그인 상태를 확인하지 못했습니다.</p>
+        <Button variant="secondary" onClick={onRetryAuth}>다시 확인하기</Button>
+      </div>
+    );
+  }
   if (!isAuthorized) {
+    if (isEnded) {
+      return <p role="status" className="rounded-lg bg-surface-raised p-3 text-sm text-text-muted">이미 종료된 행사입니다. 참여 신청이 마감되었습니다.</p>;
+    }
     return (
       <p className="text-sm text-text-muted">
         참여 신청은 동문 로그인 후 할 수 있어요.{' '}
@@ -169,33 +203,45 @@ function RsvpStatusBlock({
     );
   }
   if (isQueryLoading) return <p role="status" className="text-sm text-text-muted">참여 상태를 확인하는 중…</p>;
+  if (hasQueryError) {
+    return (
+      <div role="alert" className="space-y-2 rounded-lg bg-state-error-subtle p-3 text-sm text-state-error">
+        <p>참여 상태를 확인하지 못했습니다.</p>
+        <Button variant="secondary" onClick={onRetryRsvp}>다시 확인하기</Button>
+      </div>
+    );
+  }
   const experience = getRsvpExperience(rsvp?.status);
-  return <div role="status" className="rounded-lg bg-surface-raised p-3"><p className="font-semibold text-text-primary">{experience.label}</p><p className="mt-1 text-sm text-text-muted">{experience.description}</p></div>;
+  return (
+    <div role="status" className="rounded-lg bg-surface-raised p-3">
+      <p className="font-semibold text-text-primary">{experience.label}</p>
+      <p className="mt-1 text-sm text-text-muted">
+        {isEnded ? '이미 종료된 행사입니다. 참여 신청 및 취소가 마감되었습니다.' : experience.description}
+      </p>
+    </div>
+  );
 }
 
 function RsvpActions({
   isAuthorized,
   hasQueryError,
   isQueryLoading,
+  isEnded,
   rsvp,
   isPending,
   onApply,
   onCancel,
-  onRetry,
 }: {
   isAuthorized: boolean;
   hasQueryError: boolean;
   isQueryLoading: boolean;
+  isEnded: boolean;
   rsvp: RSVP | null | undefined;
   isPending: boolean;
   onApply: () => void;
   onCancel: () => void;
-  onRetry: () => void;
 }) {
-  if (!isAuthorized) return null;
-  if (hasQueryError) {
-    return <div role="alert" className="space-y-2 text-sm text-state-error"><p>참여 상태를 확인하지 못했습니다.</p><Button variant="secondary" onClick={onRetry}>다시 확인하기</Button></div>;
-  }
+  if (!isAuthorized || hasQueryError || isEnded) return null;
   const experience = getRsvpExperience(rsvp?.status);
   return <div className="flex flex-wrap gap-2">{experience.participating ? <Button variant="secondary" loading={isPending} onClick={onCancel}>참여 취소</Button> : <Button loading={isPending || isQueryLoading} onClick={onApply}>참여 신청하기</Button>}</div>;
 }
@@ -204,10 +250,42 @@ function RsvpFeedback({ message, error }: { message: string | null; error: strin
   return <>{message ? <p role="status" className="text-state-success text-sm">{message}</p> : null}{error ? <p role="alert" className="text-state-error text-sm">{error}</p> : null}</>;
 }
 
-function RsvpPanel({ eventId }: { eventId: number }) {
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+function hasEventEnded(endsAt: string, nowMs: number): boolean {
+  const endMs = new Date(endsAt).getTime();
+  return Number.isFinite(endMs) && nowMs > endMs;
+}
+
+function useEventClock(endsAt: string): { nowMs: number; isEnded: boolean } {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const isEnded = hasEventEnded(endsAt, nowMs);
+
+  useEffect(() => {
+    if (isEnded) return;
+    const endMs = new Date(endsAt).getTime();
+    if (!Number.isFinite(endMs)) return;
+    const remaining = endMs - Date.now();
+    const delay = remaining <= 0 ? 0 : Math.min(remaining + 50, MAX_TIMEOUT_MS);
+    const timer = window.setTimeout(() => setNowMs(Date.now()), delay);
+    return () => window.clearTimeout(timer);
+  }, [endsAt, isEnded, nowMs]);
+
+  return { nowMs, isEnded };
+}
+
+function RsvpPanel({
+  eventId,
+  endsAt,
+  isEnded,
+}: {
+  eventId: number;
+  endsAt: string;
+  isEnded: boolean;
+}) {
   const qc = useQueryClient();
   const { show } = useToast();
-  const { status: authStatus, data: session } = useAuth();
+  const { status: authStatus, data: session, invalidate: retryAuth } = useAuth();
   const memberId = getMemberId(session?.id);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -222,8 +300,8 @@ function RsvpPanel({ eventId }: { eventId: number }) {
 
   const mutate = useMutation({
     mutationFn: makeRsvpMutationFn(memberId, eventId),
-    onSuccess: async (_data, requestedStatus) => {
-      const successMessage = requestedStatus === 'cancel' ? '행사 참여를 취소했습니다.' : '행사 참여 신청이 완료되었습니다.';
+    onSuccess: async (savedRsvp, requestedStatus) => {
+      const successMessage = resolveRsvpSuccessMessage(savedRsvp, requestedStatus);
       setMessage(successMessage);
       setError(null);
       show(successMessage, { type: 'success' });
@@ -237,15 +315,45 @@ function RsvpPanel({ eventId }: { eventId: number }) {
     }
   });
 
+  const handleRsvpAction = (nextStatus: RSVPLiteral) => {
+    if (hasEventEnded(endsAt, Date.now())) {
+      const closedMsg = '이미 종료된 행사입니다. 참여 신청 및 취소가 마감되었습니다.';
+      setError(closedMsg);
+      setMessage(null);
+      show(closedMsg, { type: 'error' });
+      return;
+    }
+    mutate.mutate(nextStatus);
+  };
+
   return (
     <section className="space-y-4 rounded-2xl border border-neutral-border bg-white p-5 sm:p-6" aria-labelledby="event-rsvp-title">
       <div className="flex items-center gap-3">
         <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-50 text-brand-700"><Clock size={23} aria-hidden="true" /></span>
-        <div><h2 id="event-rsvp-title" className="font-heading text-xl font-semibold text-text-primary">참여 신청</h2><p className="mt-0.5 text-sm text-text-muted">현재 참여 상태를 확인하고 신청을 이어가세요.</p></div>
+        <div><h2 id="event-rsvp-title" className="font-heading text-xl font-semibold text-text-primary">참여 신청</h2><p className="mt-0.5 text-sm text-text-muted">{isEnded ? '종료된 행사의 참여 기록을 확인할 수 있어요.' : '현재 참여 상태를 확인하고 신청을 이어가세요.'}</p></div>
       </div>
-      <RsvpStatusBlock authStatus={authStatus} isAuthorized={isAuthorized} rsvp={rsvpQuery.data} isQueryLoading={rsvpQuery.isLoading} eventId={eventId} />
+      <RsvpStatusBlock
+        authStatus={authStatus}
+        isAuthorized={isAuthorized}
+        hasQueryError={rsvpQuery.isError}
+        rsvp={rsvpQuery.data}
+        isQueryLoading={rsvpQuery.isLoading}
+        isEnded={isEnded}
+        eventId={eventId}
+        onRetryAuth={() => void retryAuth?.()}
+        onRetryRsvp={() => void rsvpQuery.refetch()}
+      />
 
-      <RsvpActions isAuthorized={isAuthorized} hasQueryError={rsvpQuery.isError} isQueryLoading={rsvpQuery.isLoading} rsvp={rsvpQuery.data} isPending={mutate.isPending} onApply={() => mutate.mutate('going')} onCancel={() => mutate.mutate('cancel')} onRetry={() => void rsvpQuery.refetch()} />
+      <RsvpActions
+        isAuthorized={isAuthorized}
+        hasQueryError={rsvpQuery.isError}
+        isQueryLoading={rsvpQuery.isLoading}
+        isEnded={isEnded}
+        rsvp={rsvpQuery.data}
+        isPending={mutate.isPending}
+        onApply={() => handleRsvpAction('going')}
+        onCancel={() => handleRsvpAction('cancel')}
+      />
       <RsvpFeedback message={message} error={error} />
       <Link href="/support/contact" className="text-link inline-flex min-h-11 items-center text-sm">행사 참여가 어려우신가요? 사무국에 문의하기</Link>
     </section>

@@ -80,8 +80,13 @@ const pushMock = vi.fn((url: string) => {
   currentSearchParams = new URLSearchParams(query);
 });
 
+const replaceMock = vi.fn((url: string) => {
+  const query = url.split('?')[1] ?? '';
+  currentSearchParams = new URLSearchParams(query);
+});
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: pushMock }),
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
   useSearchParams: () => currentSearchParams,
 }));
 
@@ -335,7 +340,7 @@ describe('BoardNewPage', () => {
     renderWithClient(<BoardNewPage />);
 
     expect(screen.getByRole('heading', { name: '로그인 후 이야기를 남길 수 있어요' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '동문 로그인' })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: '동문 로그인' })).toHaveAttribute('href', '/login?next=%2Fboard%2Fnew');
     expect(screen.queryByRole('button', { name: '게시글 등록하기' })).not.toBeInTheDocument();
   });
 

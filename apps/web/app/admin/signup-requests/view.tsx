@@ -77,12 +77,21 @@ export function getListState(params: {
   return 'ready';
 }
 
-function ListFallback({ state }: { state: ListState }) {
+function ListFallback({ state, onRetry }: { state: ListState; onRetry?: () => void }) {
   if (state === 'loading') {
     return <p className="rounded border border-neutral-border bg-white px-3 py-8 text-center text-text-muted">로딩 중...</p>;
   }
   if (state === 'error') {
-    return <p className="rounded border border-neutral-border bg-white px-3 py-8 text-center text-state-error">목록을 불러오지 못했습니다.</p>;
+    return (
+      <div role="alert" className="space-y-3 rounded border border-state-error-ring bg-state-error-subtle px-4 py-6 text-center text-sm text-state-error">
+        <p>목록을 불러오지 못했습니다.</p>
+        {onRetry ? (
+          <button type="button" className={secondaryButtonClass} onClick={onRetry}>
+            다시 불러오기
+          </button>
+        ) : null}
+      </div>
+    );
   }
   if (state === 'empty') {
     return <p className="rounded border border-neutral-border bg-white px-3 py-8 text-center text-text-muted">조회 결과가 없습니다.</p>;
@@ -158,12 +167,12 @@ export function ApproveTokenCard({
         ) : null}
       </div>
 
-      {/* 토큰 */}
+      {/* 계정 활성화 코드 */}
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-state-success">활성화 토큰</span>
+          <span className="text-xs font-medium text-state-success">계정 활성화 코드</span>
           <button type="button" className={copyBtnClass} onClick={onCopyToken}>
-            토큰 복사
+            코드 복사
           </button>
         </div>
         <p className="break-all rounded bg-white px-3 py-2 text-xs text-text-secondary">
@@ -399,6 +408,7 @@ export function SignupRequestsTable({
   isApprovePending,
   isReissuePending,
   isRejectPending,
+  onRetry,
   onApprove,
   onReissue,
   onStartReject,
@@ -408,11 +418,12 @@ export function SignupRequestsTable({
   isApprovePending: boolean;
   isReissuePending: boolean;
   isRejectPending: boolean;
+  onRetry?: () => void;
   onApprove: (id: number) => void;
   onReissue: (id: number) => void;
   onStartReject: (row: SignupRequestRead) => void;
 }) {
-  if (state !== 'ready') return <ListFallback state={state} />;
+  if (state !== 'ready') return <ListFallback state={state} onRetry={onRetry} />;
 
   return (
     <>

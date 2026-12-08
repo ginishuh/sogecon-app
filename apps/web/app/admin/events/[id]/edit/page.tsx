@@ -14,6 +14,7 @@ import { useToast } from '../../../../../components/toast';
 import { Button } from '../../../../../components/ui/button';
 import { FIELD_CONTROL } from '../../../../../components/ui/styles';
 import { ApiError } from '../../../../../lib/api';
+import { fromKstDateTimeLocal, toKstDateTimeLocal } from '../../../../../lib/date-utils';
 import { apiErrorToMessage } from '../../../../../lib/error-map';
 import { hasPermissionSession } from '../../../../../lib/rbac';
 import {
@@ -23,12 +24,16 @@ import {
   type Event,
 } from '../../../../../services/events';
 
-function toLocalInput(dt: string) {
-  return new Date(dt).toISOString().slice(0, 16);
-}
-
-function fromLocalInput(v: string) {
-  return new Date(v).toISOString();
+function resolveEventIso(
+  localValue: string,
+  initialLocalValue: string,
+  originalIso: string | undefined,
+): string | undefined {
+  if (!localValue) return undefined;
+  if (originalIso && localValue === initialLocalValue) {
+    return originalIso;
+  }
+  return fromKstDateTimeLocal(localValue) ?? undefined;
 }
 
 type FormState = {
@@ -44,8 +49,21 @@ function isFormDisabled(form: FormState, isSaving: boolean, isDeleting: boolean)
   if (isSaving || isDeleting) return true;
   if (!form.title.trim() || !form.location.trim()) return true;
   if (typeof form.capacity !== 'number') return true;
-  if (!form.startsAt || !form.endsAt) return true;
+  if (!fromKstDateTimeLocal(form.startsAt) || !fromKstDateTimeLocal(form.endsAt)) return true;
   return false;
+}
+
+function buildEventUpdatePayload(form: FormState, original: Event | undefined) {
+  const initialStartsAt = original ? toKstDateTimeLocal(original.starts_at) : '';
+  const initialEndsAt = original ? toKstDateTimeLocal(original.ends_at) : '';
+  return {
+    title: form.title,
+    location: form.location,
+    description: form.description.trim() ? form.description.trim() : null,
+    capacity: typeof form.capacity === 'number' ? form.capacity : undefined,
+    starts_at: resolveEventIso(form.startsAt, initialStartsAt, original?.starts_at),
+    ends_at: resolveEventIso(form.endsAt, initialEndsAt, original?.ends_at),
+  };
 }
 
 function canLoadEvent(canManageEvents: boolean, eventId: number) {
@@ -131,6 +149,7 @@ export function EventForm({
           onChange={(e) => onChange({ endsAt: e.currentTarget.value })}
         />
       </label>
+      <p className="text-xs text-text-muted">시작·종료 일시는 한국시간(KST) 기준으로 저장됩니다.</p>
 
       <div className="flex flex-wrap gap-2">
         <Button
@@ -201,22 +220,15 @@ export default function AdminEventEditPage() {
         location: data.location,
         description: data.description ?? '',
         capacity: data.capacity,
-        startsAt: toLocalInput(data.starts_at),
-        endsAt: toLocalInput(data.ends_at),
+        startsAt: toKstDateTimeLocal(data.starts_at),
+        endsAt: toKstDateTimeLocal(data.ends_at),
       });
     }
   }, [data]);
 
   const updateMutation = useMutation<Event, unknown, void>({
     mutationFn: async () => {
-      await updateAdminEvent(eventId, {
-        title: form.title,
-        location: form.location,
-        description: form.description.trim() ? form.description.trim() : null,
-        capacity: typeof form.capacity === 'number' ? form.capacity : undefined,
-        starts_at: form.startsAt ? fromLocalInput(form.startsAt) : undefined,
-        ends_at: form.endsAt ? fromLocalInput(form.endsAt) : undefined,
-      });
+      await updateAdminEvent(eventId, buildEventUpdatePayload(form, data));
       return getEvent(eventId);
     },
     onSuccess: () => {

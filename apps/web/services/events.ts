@@ -44,11 +44,13 @@ export async function getEvent(id: number): Promise<Event> {
   return apiFetch<Event>(`/events/${id}`);
 }
 
+export type RSVPRead = Schema<'RSVPRead'>;
+
 export async function upsertEventRsvp(
   eventId: number,
   status: RSVPLiteral
-) {
-  return apiFetch(`/events/${eventId}/rsvp`, {
+): Promise<RSVPRead> {
+  return apiFetch<RSVPRead>(`/events/${eventId}/rsvp`, {
     method: 'POST',
     body: JSON.stringify({ status })
   });

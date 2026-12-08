@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import type { Route } from 'next';
+import { Button } from '../../../components/ui/button';
 import { KNOWN_ROLE_SET, RoleChecklist, normalizeRoles, roleLabel } from './role-shared';
 import { UnknownRoleHint, SaveRoleButton } from './member-parts';
 import { memberStatusLabel } from './member-labels';
@@ -76,6 +77,7 @@ export function MembersBody({
   isPending,
   isLoading,
   isError,
+  onRetry,
   onToggle,
   onSave,
 }: {
@@ -85,6 +87,7 @@ export function MembersBody({
   isPending: boolean;
   isLoading: boolean;
   isError: boolean;
+  onRetry?: () => void;
   onToggle: (memberId: number, role: string, checked: boolean) => void;
   onSave: (memberId: number, roles: string[]) => void;
 }) {
@@ -92,7 +95,16 @@ export function MembersBody({
     return <p className="rounded border border-neutral-border bg-white px-3 py-8 text-center text-text-muted">로딩 중...</p>;
   }
   if (isError) {
-    return <p className="rounded border border-neutral-border bg-white px-3 py-8 text-center text-state-error">목록을 불러오지 못했습니다.</p>;
+    return (
+      <div role="alert" className="space-y-3 rounded border border-state-error-ring bg-state-error-subtle px-4 py-6 text-center text-sm text-state-error">
+        <p>목록을 불러오지 못했습니다.</p>
+        {onRetry ? (
+          <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+            다시 불러오기
+          </Button>
+        ) : null}
+      </div>
+    );
   }
   if (rows.length === 0) {
     return <p className="rounded border border-neutral-border bg-white px-3 py-8 text-center text-text-muted">조건에 맞는 회원이 없습니다.</p>;

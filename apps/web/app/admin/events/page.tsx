@@ -195,6 +195,7 @@ export function EventTable({
   items,
   isLoading,
   isError,
+  onRetry,
   canManageHero,
   heroById,
   heroPending,
@@ -205,6 +206,7 @@ export function EventTable({
   items: EventRow[];
   isLoading: boolean;
   isError: boolean;
+  onRetry?: () => void;
   canManageHero: boolean;
   heroById: Map<number, HeroTargetLookupItem>;
   heroPending: boolean;
@@ -238,7 +240,14 @@ export function EventTable({
           ) : isError ? (
             <tr>
               <td colSpan={canManageHero ? 7 : 6} className="px-3 py-8 text-center text-state-error">
-                데이터를 불러올 수 없습니다.
+                <div role="alert" className="space-y-2">
+                  <p>데이터를 불러올 수 없습니다.</p>
+                  {onRetry ? (
+                    <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+                      다시 불러오기
+                    </Button>
+                  ) : null}
+                </div>
               </td>
             </tr>
           ) : items.length > 0 ? (
@@ -369,7 +378,7 @@ export default function AdminEventsPage() {
 
   const listParams = buildListParams(page, query, statusFilter, dateFrom, dateTo);
 
-  const { data, isLoading, isError, isFetching } = useQuery<AdminEventListResponse>({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery<AdminEventListResponse>({
     queryKey: ['admin-events', page, listParams.q, listParams.status, dateFrom, dateTo],
     queryFn: () => listAdminEvents(listParams),
     enabled: canManageEvents,
@@ -455,6 +464,7 @@ export default function AdminEventsPage() {
           items={items}
           isLoading={isLoading}
           isError={isError}
+          onRetry={() => void refetch()}
           canManageHero={canManageHero}
           heroById={heroControls.heroById}
           heroPending={heroControls.isPending}

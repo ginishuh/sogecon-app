@@ -120,7 +120,7 @@ export default function ResetPasswordPage() {
           required
           minLength={8}
           autoComplete="new-password"
-          helperText="8자 이상, UTF-8 기준 72바이트 이하로 만들어 주세요."
+          helperText="8자 이상, 영문 72자(한글 약 24자) 이하로 만들어 주세요."
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           value={password}

@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
 import React, { useState } from 'react';
 import Drawer from './ui/drawer';
 import { useAuth } from '../hooks/useAuth';
@@ -13,6 +14,7 @@ import { ADMIN_NAV_LINKS } from './admin-nav-links';
 import { InstallAppButton } from './install-app-button';
 import { HeaderNotifyCTA } from './header-notify-cta';
 import { MEMBER_LANGUAGE } from '../lib/member-language';
+import { getNavMatch, type SearchParamsReader } from '../lib/nav-match';
 
 const ABOUT_ITEMS = [
   { href: '/about/greeting', label: '총동문회장 인사말' },
@@ -24,8 +26,17 @@ const ABOUT_ITEMS = [
   { href: '/posts?category=notice', label: '공지사항' },
 ] as const;
 
+const NAV_LINKS = [
+  { href: '/posts', label: '소식' },
+  { href: '/board', label: '게시판' },
+  { href: '/events', label: '행사 일정' },
+  { href: '/directory', label: '동문 수첩' },
+] as const;
+
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { status, data } = useAuth();
   const isAdmin = status === 'authorized' && isAdminSession(data);
   const adminItems = isAdmin
@@ -51,26 +62,41 @@ export function SiteHeader() {
 
         {/* 데스크톱 네비게이션 */}
         <nav className="site-header__desktop-nav hidden lg:flex items-center gap-0.5" aria-label="주요 메뉴">
-          <HeaderDropdown label="총동문회 소개" items={ABOUT_ITEMS} />
-          <Link href="/posts" className="px-2 py-2 font-kopub text-base text-neutral-ink no-underline hover:no-underline hover:text-brand-700 transition-colors">
-            소식
-          </Link>
-          <Link href="/board" className="px-2 py-2 font-kopub text-base text-neutral-ink no-underline hover:no-underline hover:text-brand-700 transition-colors">
-            게시판
-          </Link>
-          <Link href="/events" className="px-2 py-2 font-kopub text-base text-neutral-ink no-underline hover:no-underline hover:text-brand-700 transition-colors">
-            행사 일정
-          </Link>
-          <Link href="/directory" className="px-2 py-2 font-kopub text-base text-neutral-ink no-underline hover:no-underline hover:text-brand-700 transition-colors">
-            동문 수첩
-          </Link>
+          <HeaderDropdown
+            label="총동문회 소개"
+            items={ABOUT_ITEMS}
+            pathname={pathname}
+            searchParams={searchParams}
+          />
+          {NAV_LINKS.map((item) => {
+            const match = getNavMatch(pathname, searchParams, item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={match === 'page' ? 'page' : undefined}
+                className={`inline-flex min-h-11 items-center rounded-md px-2 py-2 font-kopub text-base no-underline transition-colors hover:text-brand-700 hover:no-underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 ${
+                  match ? 'font-semibold text-brand-700' : 'text-neutral-ink'
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
           {adminItems.length > 0 ? (
-            <HeaderDropdown label="관리자" items={adminItems} variant="admin" align="right" />
+            <HeaderDropdown
+              label="관리자"
+              items={adminItems}
+              pathname={pathname}
+              searchParams={searchParams}
+              variant="admin"
+              align="right"
+            />
           ) : null}
         </nav>
 
         {/* 데스크톱 우측 버튼들 */}
-        <DesktopAuthButtons status={status} name={data?.name} />
+        <DesktopAuthButtons status={status} name={data?.name} pathname={pathname} searchParams={searchParams} />
 
         {/* 모바일 햄버거 버튼 */}
         <button
@@ -98,17 +124,38 @@ export function SiteHeader() {
 }
 
 /** 데스크톱 우측 인증 버튼 영역 */
-function DesktopAuthButtons({ status, name }: { status: string; name?: string }) {
+function DesktopAuthButtons({
+  status,
+  name,
+  pathname,
+  searchParams,
+}: {
+  status: string;
+  name?: string;
+  pathname: string | null;
+  searchParams: SearchParamsReader;
+}) {
+  if (status === 'loading') {
+    return (
+      <div className="site-header__auth hidden lg:flex items-center gap-2" aria-hidden="true">
+        <span className="inline-block h-11 w-24 animate-pulse rounded-lg bg-surface-raised" />
+      </div>
+    );
+  }
   if (status === 'authorized') {
+    const meMatch = getNavMatch(pathname, searchParams, '/me');
     return (
       <div className="site-header__auth hidden lg:flex items-center gap-2">
         <InstallAppButton />
         <HeaderNotifyCTA />
         <Link
           href="/me"
-          className="flex items-center gap-1.5 px-3 py-2 text-sm text-neutral-ink no-underline hover:no-underline hover:text-brand-700 transition-colors"
+          aria-current={meMatch === 'page' ? 'page' : undefined}
+          className={`flex min-h-11 items-center gap-1.5 rounded-md px-3 py-2 text-sm no-underline transition-colors hover:text-brand-700 hover:no-underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 ${
+            meMatch ? 'font-semibold text-brand-700' : 'text-neutral-ink'
+          }`}
         >
-          <svg className="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <svg aria-hidden="true" className="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 14a6 6 0 0 1 12 0" strokeLinecap="round" />
           </svg>
           {name || '내 정보'}
@@ -120,7 +167,7 @@ function DesktopAuthButtons({ status, name }: { status: string; name?: string })
               window.location.href = '/login';
             });
           }}
-          className="px-3 py-2 text-sm text-neutral-muted hover:text-brand-700 transition-colors"
+          className="inline-flex min-h-11 items-center rounded-md px-3 py-2 text-sm text-neutral-muted transition-colors hover:text-brand-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400"
         >
           로그아웃
         </button>

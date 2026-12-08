@@ -9,6 +9,7 @@ import { ImageUpload } from '../../../components/image-upload';
 import { useAuth } from '../../../hooks/useAuth';
 import { ApiError } from '../../../lib/api';
 import { getBoardCategoryInfo } from '../../../lib/community';
+import { buildLoginHref } from '../../../lib/safe-next';
 import { useDiscardUploadsOnLeave, useUploadLifecycle } from '../../../lib/upload-lifecycle';
 import { adminPostKeys, postKeys } from '../../../lib/query-keys';
 import { createPost } from '../../../services/posts';
@@ -20,14 +21,30 @@ const BOARD_CATEGORY_OPTIONS = [
   { value: 'congrats', label: '경조사' },
 ] as const;
 
+function getSubmitButtonLabel(isSubmitting: boolean, isImageUploading: boolean): string {
+  if (isSubmitting) return '등록하는 중…';
+  if (isImageUploading) return '이미지 업로드 중…';
+  return '게시글 등록하기';
+}
+
+function isBoardFormReady(
+  title: string,
+  content: string,
+  isSubmitting: boolean,
+  isImageUploading: boolean,
+): boolean {
+  return !isSubmitting && !isImageUploading && Boolean(title.trim()) && Boolean(content.trim());
+}
+
 export default function BoardNewPage() {
-  const { status } = useAuth();
+  const { status, invalidate: retryAuth } = useAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [category, setCategory] = useState<(typeof BOARD_CATEGORY_OPTIONS)[number]['value']>('discussion');
   const [coverImage, setCoverImage] = useState<string | null>(null);
+  const [isImageUploading, setIsImageUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const uploadLifecycle = useUploadLifecycle([]);
@@ -71,10 +88,11 @@ export default function BoardNewPage() {
   });
 
   const isSubmitting = mutate.isPending;
-  const isDisabled = isSubmitting || !title.trim() || !content.trim();
+  const canSubmit = isBoardFormReady(title, content, isSubmitting, isImageUploading);
+  const isDisabled = !canSubmit;
 
   const handleSubmit = useCallback(async () => {
-    if (isSubmitting || !title.trim() || !content.trim()) return;
+    if (!canSubmit) return;
     try {
       await mutate.mutateAsync();
       uploadLifecycle.finalizeSuccessfulSubmit();
@@ -86,7 +104,7 @@ export default function BoardNewPage() {
     } catch {
       // onError에서 처리
     }
-  }, [content, isSubmitting, mutate, queryClient, router, title, uploadLifecycle]);
+  }, [canSubmit, mutate, queryClient, router, uploadLifecycle]);
 
   const categoryInfo = getBoardCategoryInfo(category);
 
@@ -101,7 +119,7 @@ export default function BoardNewPage() {
         <h1 className="text-2xl font-semibold text-text-primary">로그인 후 이야기를 남길 수 있어요</h1>
         <p className="text-sm leading-6 text-text-secondary">게시글은 확인된 동문만 작성할 수 있습니다. 로그인한 뒤 다시 글쓰기를 선택해 주세요.</p>
         <div className="flex flex-wrap justify-center gap-3">
-          <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg bg-brand-primary px-5 font-semibold text-white">동문 로그인</Link>
+          <Link href={buildLoginHref('/board/new')} className="inline-flex min-h-11 items-center rounded-lg bg-brand-primary px-5 font-semibold text-white">동문 로그인</Link>
           <Link href="/board" className="inline-flex min-h-11 items-center rounded-lg border border-neutral-border px-5 font-semibold text-text-secondary">게시판으로 돌아가기</Link>
         </div>
       </section>
@@ -112,9 +130,15 @@ export default function BoardNewPage() {
     return (
       <section className="mx-auto max-w-2xl space-y-4 px-6 py-10 text-center">
         <h1 className="text-2xl font-semibold text-text-primary">로그인 정보를 확인하지 못했습니다</h1>
-        <p className="text-sm text-text-secondary">페이지를 새로고침한 뒤 다시 시도해 주세요. 문제가 계속되면 동문회 사무국에 문의해 주세요.</p>
+        <p className="text-sm text-text-secondary">잠시 후 다시 시도해 주세요. 문제가 계속되면 동문회 사무국에 문의해 주세요.</p>
         <div className="flex flex-wrap justify-center gap-3">
-          <Link href="/board/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-primary px-5 font-semibold text-white">다시 시도하기</Link>
+          <button
+            type="button"
+            onClick={() => void retryAuth?.()}
+            className="inline-flex min-h-11 items-center rounded-lg bg-brand-primary px-5 font-semibold text-white"
+          >
+            다시 시도하기
+          </button>
           <Link href="/support/contact" className="inline-flex min-h-11 items-center rounded-lg border border-neutral-border px-5 font-semibold text-text-secondary">사무국에 문의하기</Link>
         </div>
       </section>
@@ -180,8 +204,14 @@ export default function BoardNewPage() {
             }}
             onRemove={() => setCoverImage(null)}
             onBeforeRemove={handleBeforeRemove}
+            onUploadingChange={setIsImageUploading}
             disabled={isSubmitting}
           />
+          {isImageUploading ? (
+            <p role="status" aria-live="polite" className="text-xs text-text-muted">
+              이미지 업로드가 끝난 뒤 게시글을 등록할 수 있어요.
+            </p>
+          ) : null}
         </div>
         <label className="block text-sm text-text-secondary">
           내용
@@ -201,9 +231,9 @@ export default function BoardNewPage() {
           type="submit"
           className="min-h-11 rounded bg-brand-700 px-5 text-sm font-medium text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:opacity-40"
           disabled={isDisabled}
-          aria-busy={isSubmitting}
+          aria-busy={isSubmitting || isImageUploading}
         >
-          {isSubmitting ? '등록하는 중…' : '게시글 등록하기'}
+          {getSubmitButtonLabel(isSubmitting, isImageUploading)}
         </button>
         {error ? <p role="alert" aria-live="polite" className="text-sm text-state-error">{error}</p> : null}
         {imageError ? <p role="alert" aria-live="polite" className="text-sm text-state-error">{imageError}</p> : null}

@@ -6,20 +6,18 @@ import { useRouter } from 'next/navigation';
 import type { Route } from 'next';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Button from '../../components/ui/button';
+import { ConfirmDialog } from '../../components/confirm-dialog';
 import { useToast } from '../../components/toast';
 import { useAuth } from '../../hooks/useAuth';
 import { ApiError } from '../../lib/api';
 import { memberApiErrorToMessage } from '../../lib/error-map';
 import { getMe, updateAvatar, updateMe, type MemberDto } from '../../services/me';
 import { ChangeRequestSection } from './change-request';
+import { EmailReauthField } from './email-reauth-field';
+import { AccountSecuritySection, MeStatusFallback } from './me-status';
 import { ViewRequestInbox } from './view-requests';
 import { Avatar, ProfilePreview, VisibilityField } from './profile-overview';
-import {
-  buildProfilePayload,
-  type ProfileErrors,
-  type ProfileForm,
-  validateProfileForm,
-} from './validation';
+import { buildProfilePayload, isEmailChanged, type ProfileErrors, type ProfileForm, validateProfileForm } from './validation';
 
 const asDisplayString = (value: string | null | undefined): string => value ?? '';
 
@@ -51,8 +49,11 @@ const saveFailureCopy = (error: unknown): { toast: string; form: string } => {
     return { toast: message, form: message };
   }
   const message = memberApiErrorToMessage(error.code, error.message);
+  if (error.code === 'login_failed') {
+    return { toast: '현재 비밀번호가 올바르지 않습니다.', form: '현재 비밀번호가 올바르지 않습니다.' };
+  }
   if (error.status === 401) {
-    return { toast: message, form: '로그인 세션이 만료되었습니다. 다시 로그인해주세요.' };
+    return { toast: message, form: '로그인이 만료되었습니다. 다시 로그인해주세요.' };
   }
   if (error.status === 422) {
     return { toast: message, form: '서버 검증을 통과하지 못했습니다. 입력값을 다시 확인해주세요.' };
@@ -79,6 +80,9 @@ type TextFieldProps<K extends StringField> = {
   placeholder?: string;
   multiline?: boolean;
   rows?: number;
+  type?: React.HTMLInputTypeAttribute;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+  autoComplete?: string;
 };
 
 function TextField<K extends StringField>({
@@ -90,6 +94,9 @@ function TextField<K extends StringField>({
   placeholder,
   multiline,
   rows = 3,
+  type = 'text',
+  inputMode,
+  autoComplete,
 }: TextFieldProps<K>) {
   const error = errors[field];
   const errorId = error ? fieldErrorId(field) : undefined;
@@ -99,6 +106,7 @@ function TextField<K extends StringField>({
     className: inputClass,
     value: draft[field],
     placeholder,
+    autoComplete,
     'aria-invalid': Boolean(error),
     'aria-describedby': errorId,
   };
@@ -115,6 +123,8 @@ function TextField<K extends StringField>({
       ) : (
         <input
           {...sharedProps}
+          type={type}
+          inputMode={inputMode}
           onChange={(event) => onChange(field, event.target.value as ProfileForm[K])}
         />
       )}
@@ -251,51 +261,30 @@ function SectionToggle({
   );
 }
 
-const CONTACT_FIELDS: Array<keyof ProfileErrors> = ['email', 'birth_date', 'phone', 'addr_personal'];
-const ORGANIZATION_FIELDS: Array<keyof ProfileErrors> = [
-  'major',
-  'company',
-  'department',
-  'job_title',
-  'company_phone',
-  'addr_company',
-  'industry',
-];
+const CONTACT_FIELDS: Array<keyof ProfileErrors> = ['email', 'current_password', 'birth_date', 'phone', 'addr_personal'];
+const ORGANIZATION_FIELDS: Array<keyof ProfileErrors> = ['major', 'company', 'department', 'job_title', 'company_phone', 'addr_company', 'industry'];
 
 const hasAnyError = (errors: ProfileErrors, fields: Array<keyof ProfileErrors>) =>
   fields.some((field) => Boolean(errors[field]));
 
-const summarizeValues = (values: string[], emptyMessage: string) => {
-  const summary = values.filter(Boolean).join(' · ');
-  return summary || emptyMessage;
-};
+const summarizeValues = (values: string[], emptyMessage: string) =>
+  values.filter(Boolean).join(' · ') || emptyMessage;
 
 function ProfileFormSection({
-  draft,
-  profile,
-  errors,
-  busy,
-  onSubmit,
-  onChange,
-  visibilityHelpId,
-  formErrorId,
-  isDirty,
-  savedMessage,
+  draft, profile, errors, busy, onSubmit, onChange,
+  currentPassword, onCurrentPasswordChange,
+  visibilityHelpId, formErrorId, isDirty, savedMessage,
 }: {
-  draft: ProfileForm;
-  profile: MemberDto;
-  errors: ProfileErrors;
-  busy: boolean;
+  draft: ProfileForm; profile: MemberDto; errors: ProfileErrors; busy: boolean;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   onChange: <K extends keyof ProfileForm>(field: K, value: ProfileForm[K]) => void;
-  visibilityHelpId: string;
-  formErrorId: string;
-  isDirty: boolean;
-  savedMessage: string | null;
+  currentPassword: string; onCurrentPasswordChange: (value: string) => void;
+  visibilityHelpId: string; formErrorId: string; isDirty: boolean; savedMessage: string | null;
 }) {
   const [openSection, setOpenSection] = useState<'contact' | 'organization' | null>(null);
   const contactHasError = hasAnyError(errors, CONTACT_FIELDS);
   const organizationHasError = hasAnyError(errors, ORGANIZATION_FIELDS);
+  const emailChanged = isEmailChanged(draft.email, profile.email ?? null);
 
   useEffect(() => {
     if (contactHasError) setOpenSection('contact');
@@ -309,7 +298,7 @@ function ProfileFormSection({
   );
 
   return (
-    <form onSubmit={onSubmit} className="space-y-3 sm:space-y-7" aria-describedby={errors.form ? formErrorId : undefined}>
+    <form onSubmit={onSubmit} noValidate className="space-y-3 sm:space-y-7" aria-describedby={errors.form ? formErrorId : undefined}>
       <FormErrorMessage message={errors.form} id={formErrorId} />
       {savedMessage ? <p role="status" className="rounded-xl bg-state-success-subtle px-4 py-3 text-sm text-state-success">{savedMessage}</p> : null}
 
@@ -332,12 +321,15 @@ function ProfileFormSection({
           onToggle={() => setOpenSection((current) => (current === 'contact' ? null : 'contact'))}
         />
         <div id="profile-contact-fields" hidden={openSection !== 'contact'} className="grid gap-4 border-t border-neutral-border py-5 sm:grid-cols-2">
-          <TextField field="email" label="이메일" draft={draft} errors={errors} onChange={onChange} />
-          <TextField field="phone" label="휴대전화(선택)" draft={draft} errors={errors} onChange={onChange} placeholder="010-1234-5678" />
-          <TextField field="birth_date" label="생일(선택)" draft={draft} errors={errors} onChange={onChange} placeholder="YYYY-MM-DD" />
+          <TextField field="email" label="이메일" draft={draft} errors={errors} onChange={onChange} type="email" inputMode="email" autoComplete="email" />
+          <TextField field="phone" label="휴대전화(선택)" draft={draft} errors={errors} onChange={onChange} placeholder="010-1234-5678" type="tel" inputMode="tel" autoComplete="tel" />
+          {emailChanged ? (
+            <EmailReauthField value={currentPassword} error={errors.current_password} onChange={onCurrentPasswordChange} />
+          ) : null}
+          <TextField field="birth_date" label="생일(선택)" draft={draft} errors={errors} onChange={onChange} placeholder="YYYY-MM-DD 또는 19900101" inputMode="numeric" autoComplete="bday" />
           <CheckboxField checked={draft.birth_lunar} onChange={(next) => onChange('birth_lunar', next)} />
           <div className="sm:col-span-2">
-            <TextField field="addr_personal" label="개인 주소(선택)" draft={draft} errors={errors} onChange={onChange} multiline />
+            <TextField field="addr_personal" label="개인 주소(선택)" draft={draft} errors={errors} onChange={onChange} multiline autoComplete="street-address" />
           </div>
         </div>
 
@@ -352,12 +344,12 @@ function ProfileFormSection({
         <div id="profile-organization-fields" hidden={openSection !== 'organization'} className="grid gap-4 border-t border-neutral-border py-5 sm:grid-cols-2">
           <TextField field="major" label="전공(선택)" draft={draft} errors={errors} onChange={onChange} />
           <TextField field="industry" label="업종(선택)" draft={draft} errors={errors} onChange={onChange} />
-          <TextField field="company" label="회사명(선택)" draft={draft} errors={errors} onChange={onChange} />
+          <TextField field="company" label="회사명(선택)" draft={draft} errors={errors} onChange={onChange} autoComplete="organization" />
           <TextField field="department" label="부서(선택)" draft={draft} errors={errors} onChange={onChange} />
-          <TextField field="job_title" label="직함(선택)" draft={draft} errors={errors} onChange={onChange} />
-          <TextField field="company_phone" label="회사 연락처(선택)" draft={draft} errors={errors} onChange={onChange} placeholder="02-1234-5678" />
+          <TextField field="job_title" label="직함(선택)" draft={draft} errors={errors} onChange={onChange} autoComplete="organization-title" />
+          <TextField field="company_phone" label="회사 연락처(선택)" draft={draft} errors={errors} onChange={onChange} placeholder="02-1234-5678" type="tel" inputMode="tel" autoComplete="tel" />
           <div className="sm:col-span-2">
-            <TextField field="addr_company" label="회사 주소(선택)" draft={draft} errors={errors} onChange={onChange} multiline />
+            <TextField field="addr_company" label="회사 주소(선택)" draft={draft} errors={errors} onChange={onChange} multiline autoComplete="street-address" />
           </div>
         </div>
       </section>
@@ -380,9 +372,11 @@ export default function MePage() {
   const toast = useToast();
   const [me, setMe] = useState<MemberDto | null>(null);
   const [form, setForm] = useState<ProfileForm | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
   const [errors, setErrors] = useState<ProfileErrors>({});
   const [busy, setBusy] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [pendingConsentRedirect, setPendingConsentRedirect] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -414,7 +408,7 @@ export default function MePage() {
 
   const handleChange = <K extends keyof ProfileForm>(field: K, value: ProfileForm[K]) => {
     if (field === 'visibility' && isOpenVisibility(value) && !me?.directory_consent_at) {
-      router.push('/directory-consent' as Route);
+      setPendingConsentRedirect(true);
       return;
     }
     setForm((previous) => (previous ? { ...previous, [field]: value } : previous));
@@ -428,12 +422,23 @@ export default function MePage() {
     });
   };
 
+  const handleCurrentPasswordChange = (value: string) => {
+    setCurrentPassword(value);
+    setErrors((previous) => {
+      if (!previous.current_password && !previous.form) return previous;
+      const next = { ...previous };
+      delete next.current_password;
+      delete next.form;
+      return next;
+    });
+  };
+
   const savedEmail = me?.email ?? null;
 
   const onSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form) return;
-    const validation = validateProfileForm(form);
+    const validation = validateProfileForm(form, savedEmail, currentPassword);
     if (Object.keys(validation).length > 0) {
       setErrors(validation);
       setSavedMessage(null);
@@ -443,19 +448,20 @@ export default function MePage() {
     setBusy(true);
     try {
       if (isOpenVisibility(form.visibility) && !me?.directory_consent_at) {
-        router.push('/directory-consent' as Route);
+        setPendingConsentRedirect(true);
         return;
       }
-      const updated = await updateMe(buildProfilePayload(form, savedEmail));
+      const updated = await updateMe(buildProfilePayload(form, savedEmail, currentPassword));
       setMe(updated);
       setForm(toFormState(updated));
+      setCurrentPassword('');
       setErrors({});
       const message = '변경사항을 저장했습니다. 동문 수첩에는 선택한 공개 범위에 따라 표시됩니다.';
       setSavedMessage(message);
       toast.show('변경사항을 저장했습니다.', { type: 'success' });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'directory_consent_required') {
-        router.push('/directory-consent' as Route);
+        setPendingConsentRedirect(true);
         return;
       }
       const copy = saveFailureCopy(error);
@@ -481,8 +487,8 @@ export default function MePage() {
       const payload = new FormData();
       payload.append('avatar', file);
       const updated = await updateAvatar(payload);
-      setMe(updated);
-      setForm(toFormState(updated));
+      // 아바타 업로드는 즉시 저장되므로 작성 중인 텍스트·공개범위 초안(form)은 유지한다.
+      setMe((previous) => (previous ? { ...previous, avatar_url: updated.avatar_url } : updated));
       setErrors((previous) => {
         const next = { ...previous };
         delete next.form;
@@ -510,20 +516,25 @@ export default function MePage() {
   })();
 
   let body: ReactNode;
-  if (informationStatus === 'loading') {
-    body = <p className="text-sm text-text-muted">로딩 중…</p>;
-  } else if (informationStatus === 'unauthorized') {
-    body = <p className="text-sm text-text-muted">로그인 후 이용하세요.</p>;
-  } else if (informationStatus === 'auth-error') {
-    body = <div role="alert" className="space-y-3 rounded-xl bg-state-error-subtle p-4 text-sm text-state-error"><p>로그인 상태를 확인하지 못했습니다.</p><Button variant="secondary" onClick={() => void retryAuth()}>다시 확인하기</Button></div>;
-  } else if (informationStatus === 'fetching') {
-    body = <p className="text-sm text-text-muted">정보를 불러오는 중…</p>;
-  } else if (informationStatus === 'error') {
-    body = <div role="alert" className="space-y-3 rounded-xl bg-state-error-subtle p-4 text-sm text-state-error"><p>{errors.form}</p><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => { setErrors({}); setReloadKey((value) => value + 1); }}>다시 불러오기</Button><Link href="/support/contact" className="text-link inline-flex min-h-11 items-center">사무국에 문의하기</Link></div></div>;
+  if (informationStatus !== 'ready') {
+    body = (
+      <MeStatusFallback
+        status={informationStatus}
+        errorMessage={errors.form}
+        onRetryAuth={() => void retryAuth()}
+        onReload={() => {
+          setErrors({});
+          setReloadKey((value) => value + 1);
+        }}
+      />
+    );
   } else {
     const draft = form as ProfileForm;
     const profile = me as MemberDto;
     const isDirty = JSON.stringify(draft) !== JSON.stringify(toFormState(profile));
+    const consentDialogDescription = isDirty
+      ? '공개 범위를 넓히려면 동문 수첩 공개 동의 화면으로 이동해야 합니다.\n지금 이동하면 저장하지 않은 변경사항이 사라집니다. 먼저 저장하거나 이동 여부를 선택해 주세요.'
+      : '동문 수첩에 정보를 공개하려면 먼저 공개 동의가 필요합니다.\n동의 화면으로 이동할까요?';
     body = (
       <div className="space-y-6 sm:space-y-8">
         <section aria-labelledby="profile-identity-title" className="grid grid-cols-[auto_1fr] items-center gap-4 border-b border-neutral-border pb-6 sm:gap-5 sm:pb-8">
@@ -539,20 +550,28 @@ export default function MePage() {
         </section>
 
         <ProfileFormSection
-          draft={draft}
-          profile={profile}
-          errors={errors}
-          busy={busy}
-          onSubmit={onSave}
-          onChange={handleChange}
-          visibilityHelpId="profile-visibility-help"
-          formErrorId="profile-form-error"
-          isDirty={isDirty}
-          savedMessage={savedMessage}
+          draft={draft} profile={profile} errors={errors} busy={busy}
+          onSubmit={onSave} onChange={handleChange}
+          currentPassword={currentPassword} onCurrentPasswordChange={handleCurrentPasswordChange}
+          visibilityHelpId="profile-visibility-help" formErrorId="profile-form-error"
+          isDirty={isDirty} savedMessage={savedMessage}
         />
 
         <ViewRequestInbox />
         <ChangeRequestSection profile={profile} />
+        <AccountSecuritySection />
+        <ConfirmDialog
+          open={pendingConsentRedirect}
+          title="동문 수첩 공개 동의가 필요해요"
+          description={consentDialogDescription}
+          confirmLabel="동의 화면으로 이동"
+          cancelLabel="머무르기"
+          onConfirm={() => {
+            setPendingConsentRedirect(false);
+            router.push('/directory-consent?next=/me' as Route);
+          }}
+          onCancel={() => setPendingConsentRedirect(false)}
+        />
       </div>
     );
   }

@@ -231,7 +231,7 @@ function PostFormError({ error }: { error: string | null }) {
 }
 
 function isSubmitDisabled(title: string, content: string): boolean {
-  return !title || !content;
+  return !title.trim() || !content.trim();
 }
 
 export function PostForm({
@@ -249,6 +249,7 @@ export function PostForm({
 }: PostFormProps) {
   const state = usePostFormState(initialData);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [isImageUploading, setIsImageUploading] = useState(false);
   const initialImageUrls = useMemo(() => {
     const init = getInitialValues(initialData);
     return collectImageUrls(init.coverImage, init.images);
@@ -280,6 +281,7 @@ export function PostForm({
   );
 
   const handleSubmit = useCallback(async () => {
+    if (isPending || isImageUploading || isSubmitDisabled(state.title, state.content)) return;
     try {
       await Promise.resolve(onSubmit(state.getData()));
       const commit = await uploadLifecycle.commitPendingDeletes();
@@ -293,7 +295,7 @@ export function PostForm({
     } catch {
       // mutation error는 상위 error prop으로 표시
     }
-  }, [onLifecycleCommitted, onSubmit, state, uploadLifecycle]);
+  }, [isImageUploading, isPending, onLifecycleCommitted, onSubmit, state, uploadLifecycle]);
 
   const handleCancel = useCallback(async () => {
     await uploadLifecycle.discardSession(
@@ -304,7 +306,13 @@ export function PostForm({
   }, [onCancel, state.coverImage, state.images, uploadLifecycle]);
 
   return (
-    <div className="space-y-4">
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmit();
+      }}
+    >
       <PostFormAdminFields
         hideAdminOptions={hideAdminOptions}
         hideCategory={hideCategory}
@@ -324,6 +332,7 @@ export function PostForm({
         onImagesChange={state.setImages}
         onUploaded={handleRegisterUpload}
         onBeforeRemove={handleBeforeRemove}
+        onUploadingChange={setIsImageUploading}
         disabled={isPending}
         maxImages={getMaxImages()}
       />
@@ -331,15 +340,13 @@ export function PostForm({
       <PostFormError error={error ?? imageError} />
       <FormButtons
         onCancel={onCancel ? handleCancel : undefined}
-        onSubmit={() => {
-          void handleSubmit();
-        }}
         isPending={isPending}
+        isImageUploading={isImageUploading}
         disabled={isSubmitDisabled(state.title, state.content)}
         submitLabel={submitLabel}
         loadingLabel={loadingLabel}
       />
-    </div>
+    </form>
   );
 }
 
@@ -396,6 +403,7 @@ function ImageField({
   onImagesChange,
   onUploaded,
   onBeforeRemove,
+  onUploadingChange,
   disabled,
   maxImages,
 }: {
@@ -405,6 +413,7 @@ function ImageField({
   onImagesChange: (v: string[]) => void;
   onUploaded: (url: string) => void;
   onBeforeRemove: (url: string) => Promise<boolean>;
+  onUploadingChange: (uploading: boolean) => void;
   disabled: boolean;
   maxImages: number;
 }) {
@@ -420,6 +429,7 @@ function ImageField({
         onImagesChange={onImagesChange}
         onUploaded={onUploaded}
         onBeforeRemove={onBeforeRemove}
+        onUploadingChange={onUploadingChange}
         disabled={disabled}
         maxImages={maxImages}
       />
@@ -517,15 +527,15 @@ function ErrorMessage({ message }: { message: string }) {
 
 function FormButtons({
   onCancel,
-  onSubmit,
   isPending,
+  isImageUploading,
   disabled,
   submitLabel,
   loadingLabel,
 }: {
   onCancel?: () => void;
-  onSubmit: () => void;
   isPending: boolean;
+  isImageUploading: boolean;
   disabled: boolean;
   submitLabel: string;
   loadingLabel: string;
@@ -535,19 +545,19 @@ function FormButtons({
       {onCancel && (
         <button
           type="button"
-          className="rounded border border-neutral-border px-4 py-2 text-sm font-medium text-text-secondary hover:bg-surface-raised"
+          className="inline-flex min-h-11 items-center rounded border border-neutral-border px-4 py-2 text-sm font-medium text-text-secondary hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400"
           onClick={onCancel}
         >
           취소
         </button>
       )}
       <button
-        type="button"
-        className="rounded bg-brand-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-        disabled={isPending || disabled}
-        onClick={onSubmit}
+        type="submit"
+        className="inline-flex min-h-11 items-center rounded bg-brand-700 px-4 py-2 text-sm font-medium text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 disabled:opacity-50"
+        disabled={isPending || isImageUploading || disabled}
+        aria-busy={isPending || isImageUploading}
       >
-        {isPending ? loadingLabel : submitLabel}
+        {isPending ? loadingLabel : isImageUploading ? '이미지 업로드 중…' : submitLabel}
       </button>
     </div>
   );

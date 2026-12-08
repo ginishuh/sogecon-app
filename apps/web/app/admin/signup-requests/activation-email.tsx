@@ -65,13 +65,13 @@ export function reissueFeedback(email: ActivationEmailResult): {
   if (email.status === 'sent') {
     return {
       tone: 'success',
-      message: `활성화 토큰을 재발급했고 ${email.sent_to ?? '신청 이메일'}으로 안내 메일을 보냈습니다.`,
+      message: `계정 활성화 코드를 재발급했고 ${email.sent_to ?? '신청 이메일'}으로 안내 메일을 보냈습니다.`,
     };
   }
   return {
     tone: 'error',
     message:
-      `토큰은 재발급됐지만 안내 메일을 보내지 못했습니다. ${sendFailureAction(email)}`,
+      `계정 활성화 코드는 재발급됐지만 안내 메일을 보내지 못했습니다. ${sendFailureAction(email)}`,
   };
 }
 

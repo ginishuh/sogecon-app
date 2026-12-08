@@ -45,8 +45,8 @@
 <!-- pins: web/dependencies -->
 - @sentry/nextjs: 11.7.0
 - @tanstack/react-query: 5.101.2
-- next: 16.4.2
-  - 2026-10-14 보안 공지의 수정 최소 버전 16.4.1을 포함하는 16.4.2 안정 패치. `@next/bundle-analyzer`도 같은 버전으로 유지한다.
+- next: 16.5.1
+  - 16.4.2의 알려진 보안 취약점 공지를 해소하는 16.5.1 안정 패치. `@next/bundle-analyzer`도 같은 버전으로 유지한다.
 - react: 19.2.7
 - react-dom: 19.2.7
 - web-vitals: 5.3.0
@@ -54,7 +54,7 @@
 ### Dev tools
 <!-- pins: web/devDependencies -->
 - @eslint/eslintrc: 3.3.6
-- @next/bundle-analyzer: 16.4.2
+- @next/bundle-analyzer: 16.5.1
 - @tailwindcss/postcss: 4.3.2
 - @testing-library/jest-dom: 6.9.1
 - @testing-library/react: 16.3.2
