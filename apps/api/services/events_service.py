@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import cast
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import models, schemas
+from ..errors import ConflictError
 from ..repositories import events as events_repo
 from ..repositories import members as members_repo
 from ..repositories import rsvps as rsvps_repo
@@ -58,7 +60,9 @@ async def delete_event(db: AsyncSession, event_id: int) -> int:
     return await events_repo.delete_event(db, event_id)
 
 
-async def _promote_waitlist_candidate(db: AsyncSession, event_id: int) -> None:
+async def _promote_waitlist_candidate(
+    db: AsyncSession, event_id: int, *, commit: bool = True
+) -> None:
     """대기열 최상위 1인을 going으로 승급(경합 완화 포함)."""
     # SAVEPOINT 사용 (async version)
     async with db.begin_nested():
@@ -78,7 +82,7 @@ async def _promote_waitlist_candidate(db: AsyncSession, event_id: int) -> None:
         if candidate is not None:
             setattr(candidate, "status", models.RSVPStatus.GOING)
 
-    if candidate is not None:
+    if candidate is not None and commit:
         await db.commit()
         await db.refresh(candidate)
 
@@ -112,15 +116,36 @@ async def normalize_rsvp_status_for_capacity(
     return models.RSVPStatus.GOING
 
 
+def ensure_event_open_for_rsvp(event_obj: models.Event) -> None:
+    """종료된 행사는 일반 회원의 RSVP 생성·변경을 차단한다."""
+    ends_at = cast(datetime, event_obj.ends_at)
+    if ends_at.tzinfo is None:
+        ends_at = ends_at.replace(tzinfo=UTC)
+    if ends_at <= datetime.now(UTC):
+        raise ConflictError(
+            code="event_already_ended",
+            detail="종료된 행사에는 참여 신청이나 변경을 할 수 없습니다.",
+        )
+
+
 async def upsert_rsvp_status(
-    db: AsyncSession, *, event_id: int, member_id: int, status: schemas.RSVPLiteral
+    db: AsyncSession,
+    *,
+    event_id: int,
+    member_id: int,
+    status: schemas.RSVPLiteral,
+    allow_ended: bool = False,
 ) -> models.RSVP:
     """RSVP 상태를 생성/갱신.
 
     - 회원/이벤트 존재 여부 확인 후 생성 또는 상태 갱신.
+    - allow_ended=False(기본, 회원 경로)면 종료된 행사의 RSVP 변경을 409로 차단.
     - capacity v1: `going` 요청 시 정원이 가득 찼다면 `waitlist`로 강제.
     """
-    event_obj = await events_repo.get_event(db, event_id)
+    # 회원·관리자 모두 행사 행을 잠가 정원 계산·종료 판정·대기자 승급 경합을 직렬화한다.
+    event_obj = await events_repo.get_event_for_update(db, event_id)
+    if not allow_ended:
+        ensure_event_open_for_rsvp(event_obj)
     _ = await members_repo.get_member(db, member_id)
 
     rsvp = await db.get(models.RSVP, (member_id, event_id))
@@ -141,6 +166,7 @@ async def upsert_rsvp_status(
         )
     else:
         # 타입체커 호환을 위해 setattr 사용
+        was_going = cast(models.RSVPStatus, rsvp.status) == models.RSVPStatus.GOING
         new_status = await normalize_rsvp_status_for_capacity(
             db,
             event_id=event_id,
@@ -149,12 +175,12 @@ async def upsert_rsvp_status(
             existing=rsvp,
         )
         setattr(rsvp, "status", new_status)
+        await db.flush()
+        # RSVP v2: 실제 going 자리가 해제된 경우에만 같은 행사 잠금·트랜잭션에서 승급
+        if was_going and new_status == models.RSVPStatus.CANCEL:
+            await _promote_waitlist_candidate(db, event_id, commit=False)
         await db.commit()
         await db.refresh(rsvp)
-        # RSVP v2: cancel 시 대기열 최상위 1인을 going으로 승급
-        if new_status == models.RSVPStatus.CANCEL:
-            # Postgres: SKIP LOCKED로 경쟁 중복 승급 방지
-            await _promote_waitlist_candidate(db, event_id)
     return rsvp
 
 

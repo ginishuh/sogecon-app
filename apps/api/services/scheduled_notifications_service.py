@@ -330,28 +330,33 @@ async def process_single_event(
 
         if not subs:
             logger.info(f"발송 대상 없음: event_id={event_id}")
-            await update_notification_log(db, log_id, status="completed")
-            return ProcessResult(
-                event_id=event_id, d_type=d_type, skipped=False, accepted=0, failed=0
+            await scheduled_repo.ensure_deliveries(
+                db,
+                scheduled_log_id=log_id,
+                endpoint_hashes=[],
             )
+            counts = await scheduled_repo.get_delivery_counts(
+                db, scheduled_log_id=log_id
+            )
+            result = SendResult(accepted=counts.accepted, failed=counts.failed)
+        else:
+            # 알림 페이로드 생성
+            days_label = "3일" if d_type == "d-3" else "1일"
+            payload = {
+                "title": f"[행사 알림] {event_title}",
+                "body": f"{days_label} 후 행사가 있습니다. {event_location}",
+                "url": f"/events/{event_id}",
+            }
 
-        # 알림 페이로드 생성
-        days_label = "3일" if d_type == "d-3" else "1일"
-        payload = {
-            "title": f"[행사 알림] {event_title}",
-            "body": f"{days_label} 후 행사가 있습니다. {event_location}",
-            "url": f"/events/{event_id}",
-        }
-
-        # 예약 delivery claim은 외부 호출 전에 영속화된다. DB/provider 예외가
-        # 나도 아래 실패 마감 경로에서 in_progress를 unknown으로 고정한다.
-        result = await send_batch_notifications(
-            db,
-            provider,
-            subscriptions=subs,
-            payload=payload,
-            config=BatchConfig(scheduled_log_id=log_id),
-        )
+            # 예약 delivery claim은 외부 호출 전에 영속화된다. DB/provider 예외가
+            # 나도 아래 실패 마감 경로에서 in_progress를 unknown으로 고정한다.
+            result = await send_batch_notifications(
+                db,
+                provider,
+                subscriptions=subs,
+                payload=payload,
+                config=BatchConfig(scheduled_log_id=log_id),
+            )
     except asyncio.CancelledError:
         logger.exception("예약 발송 실패: event_id=%s, d_type=%s", event_id, d_type)
         await asyncio.shield(

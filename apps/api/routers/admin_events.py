@@ -124,6 +124,7 @@ async def upsert_member_rsvp(
         event_id=event_id,
         member_id=member_id,
         status=payload.status,
+        allow_ended=True,
     )
     return schemas.RSVPRead.model_validate(rsvp)
 

@@ -141,7 +141,7 @@ class _UnknownProvider(PushProvider):
 def test_subscription_ownership_upsert_and_delete(client: TestClient) -> None:
     owner_id = _seed_member(student_id="d3-owner")
     _seed_member(student_id="d3-other")
-    endpoint = "https://example.com/push/d3-ownership"
+    endpoint = "https://fcm.googleapis.com/fcm/send/d3-ownership"
 
     _login_member(client, student_id="d3-owner")
     ok = client.post(
@@ -188,7 +188,7 @@ def test_subscription_ownership_upsert_and_delete(client: TestClient) -> None:
         await subs_repo.upsert_subscription(
             session,
             {
-                "endpoint": "https://example.com/push/d3-legacy",
+                "endpoint": "https://fcm.googleapis.com/fcm/send/d3-legacy",
                 "p256dh": "p",
                 "auth": "a",
             },
@@ -197,7 +197,7 @@ def test_subscription_ownership_upsert_and_delete(client: TestClient) -> None:
         result = await session.execute(
             select(models.PushSubscription).where(
                 models.PushSubscription.endpoint_hash
-                == subs_repo.hash_endpoint("https://example.com/push/d3-legacy")
+                == subs_repo.hash_endpoint("https://fcm.googleapis.com/fcm/send/d3-legacy")
             )
         )
         row = result.scalars().first()
@@ -211,7 +211,7 @@ def test_subscription_ownership_upsert_and_delete(client: TestClient) -> None:
     claim = client.post(
         "/notifications/subscriptions",
         json={
-            "endpoint": "https://example.com/push/d3-legacy",
+            "endpoint": "https://fcm.googleapis.com/fcm/send/d3-legacy",
             "p256dh": "p2",
             "auth": "a2",
         },

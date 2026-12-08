@@ -9,13 +9,19 @@ from __future__ import annotations
 
 from typing import cast
 
+from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import models
-from ..errors import AlreadyExistsError, ApiError
+from ..config import get_settings
+from ..errors import AlreadyExistsError, ApiError, NotFoundError
+from ..passwords import verify_dummy_password, verify_password
+from ..ratelimit import consume_limit
+from ..repositories import auth as auth_repo
 from ..repositories import members as members_repo
 from ..repositories import signup_requests as signup_requests_repo
 from ..student_id_key import clean_student_id
+from .auth_service import limiter_login
 
 
 def require_student_id(raw: str) -> str:
@@ -98,3 +104,65 @@ async def normalize_email_update(
             db, member_id=cast(int, member.id), email=normalized
         )
     return False
+
+
+async def verify_email_change_password(
+    db: AsyncSession,
+    *,
+    request: Request | None,
+    member: models.Member,
+    current_password: str | None,
+) -> None:
+    """복구 이메일 변경 전 현재 비밀번호를 재인증한다."""
+    if not isinstance(current_password, str) or not current_password:
+        raise ApiError(
+            code="password_reauth_required",
+            detail="이메일을 변경하려면 현재 비밀번호를 입력해 주세요.",
+            status=403,
+        )
+    if request is not None:
+        settings = get_settings()
+        consume_limit(
+            limiter_login,
+            request,
+            settings.rate_limit_login,
+            scope="auth_login",
+        )
+    auth_row = await auth_repo.get_member_auth_for_update(
+        db, cast(str, member.student_id)
+    )
+    if auth_row is None:
+        verify_dummy_password(current_password)
+        raise ApiError(code="login_failed", detail="login_failed", status=401)
+    if not verify_password(current_password, cast(str, auth_row.password_hash)):
+        raise ApiError(code="login_failed", detail="login_failed", status=401)
+
+
+async def prepare_self_email_update(
+    db: AsyncSession,
+    *,
+    member_id: int,
+    sanitized_data: dict[str, object],
+    current_password: str | None,
+    request: Request | None,
+) -> bool:
+    """전역 잠금 순서(email advisory → Member → MemberAuth)로 검증한다."""
+    raw_email = sanitized_data.get("email")
+    normalized_email = (
+        raw_email.strip().lower() or None if isinstance(raw_email, str) else None
+    )
+    if normalized_email is not None:
+        await signup_requests_repo.lock_email(db, normalized_email)
+    member = await members_repo.get_member_for_update(db, member_id)
+    if member is None:
+        raise NotFoundError(code="member_not_found", detail="Member not found")
+    if not is_same_email(normalized_email, cast(str | None, member.email)):
+        await verify_email_change_password(
+            db,
+            request=request,
+            member=member,
+            current_password=current_password,
+        )
+    return await normalize_email_update(
+        db, member=member, sanitized_data=sanitized_data
+    )

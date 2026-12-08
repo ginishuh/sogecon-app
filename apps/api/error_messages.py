@@ -51,6 +51,13 @@ USER_FACING_DETAILS: dict[str, str] = {
     "email_recipient_missing": (
         "보낼 이메일 주소가 없어 안내 메일을 발송하지 못했습니다."
     ),
+    "invalid_push_endpoint": "지원하지 않는 푸시 알림 주소입니다.",
+    "invalid_push_url": "알림 링크는 '/'로 시작하는 내부 경로만 허용됩니다.",
+    "csrf_origin_forbidden": "허용되지 않은 요청 출처입니다.",
+    "password_reauth_required": (
+        "이메일을 변경하려면 현재 비밀번호를 입력해 주세요."
+    ),
+    "event_already_ended": "종료된 행사에는 참여 신청이나 변경을 할 수 없습니다.",
 }
 
 _FRAMEWORK_DETAIL_CODES: dict[str, tuple[str, str]] = {

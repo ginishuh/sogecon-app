@@ -22,7 +22,10 @@ from apps.api.config import reset_settings_cache
 from apps.api.db import get_db
 from apps.api.main import app
 from apps.api.routers.admin_signup_requests import limiter_signup
-from apps.api.routers.members import limiter_view_request
+from apps.api.routers.members import (
+    limiter_view_request,
+    limiter_view_request_member,
+)
 from apps.api.routers.notifications import limiter_notifications
 from apps.api.routers.profile import limiter_ip as limiter_avatar_ip
 from apps.api.routers.profile import limiter_member as limiter_avatar_member
@@ -69,6 +72,7 @@ def reset_rate_limiters() -> Generator[None]:
         limiter_notifications,
         limiter_signup,
         limiter_view_request,
+        limiter_view_request_member,
         limiter_support,
         limiter_upload_ip,
         limiter_upload_member,

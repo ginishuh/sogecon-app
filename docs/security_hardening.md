@@ -19,11 +19,19 @@
   - CSP는 `proxy.ts` 요청 경계에서 nonce를 생성해 주입한다. 프로덕션 기본값: `script-src 'self' 'nonce-<...>' https://www.googletagmanager.com`, `connect-src 'self' https: https://www.google-analytics.com` 등. 인라인 스크립트는 nonce 없이는 실행되지 않는다.
   - `NODE_ENV !== 'production'` 또는 `NEXT_PUBLIC_RELAX_CSP=1` 시에는 HMR/DevTools를 위해 `unsafe-inline`, `unsafe-eval`, `ws:` 및 localhost 오리진을 추가 허용한다.
   - `next.config.js`는 나머지 보조 헤더(HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy 등)를 유지하며 CSP는 덮어쓰지 않는다. Next.js App Router는 FOUC 방지를 위해 인라인 `<style>` 태그를 삽입하므로 `style-src 'self' 'unsafe-inline'`을 예외적으로 허용한다.
-- FastAPI 보안 헤더 미들웨어(`apps/api/main.py`)
+- FastAPI 보안 헤더·CSRF 미들웨어(`apps/api/main.py`, `apps/api/csrf.py`)
   - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`
+  - 상태 변경 요청(`POST`/`PUT`/`PATCH`/`DELETE`)은 `CsrfOriginMiddleware`가 `Origin`/`Referer`/`Sec-Fetch-Site`를 허용 출처(`CORS_ORIGINS`, `PUBLIC_SITE_URL`, self origin) 기준으로 검증하며, `prod`/`staging`에서 쿠키 인증 요청에 출처 헤더가 모두 없으면 `403 csrf_origin_forbidden`으로 차단한다.
+  - 미들웨어 실행 순서는 바깥부터 `GZip → RequestContext → SecurityHeaders → CORS → SlowAPI → Session → CsrfOrigin`으로 배치해 `OPTIONS` preflight가 레이트리밋을 소비하지 않고, 429/403 응답에도 CORS·보안 헤더·`X-Request-Id`가 포함되도록 한다.
+- 인증·세션·권한 하드닝:
+  - 신규 비밀번호(`activate`, `change-password`, `reset-password`)는 서버에서 최소 8자·UTF-8 72바이트 이하를 강제한다(기존 해시 로그인 호환 유지).
+  - 세션 쿠키에 비밀번호 해시 지문(`pwd_fp`)을 포함하고 `_refresh_user_session`에서 매 요청 대조해 비밀번호 변경·재설정 즉시 타 기기 세션을 무효화한다.
+  - 복구 이메일 변경(`PUT /me/`)은 현재 비밀번호 재인증(`current_password`, `auth_login` 레이트리밋 공유)을 요구하며, 비밀번호 재설정 토큰에는 `email_fp`를 바인딩해 이메일 변경 시 기존 링크를 즉시 무효화한다.
+  - `POST /events/`는 `admin_events`, `DELETE /comments/{id}` 관리 분기는 `admin_posts` 세부 권한을 강제하고, 동문 수첩·열람 요청은 `status == "active"` 회원만 노출한다.
 - CORS: `CORS_ORIGINS` 환경 변수 기반 화이트리스트
 - 레이트리밋: SlowAPI 기반 per-IP 제한(`RATE_LIMIT_*` 환경변수; 상세 표 참조). 가입 승인 안내 메일은 신청 ID가 경로에 있어도 같은 엔드포인트 한도를 쓰도록 `key_style=endpoint`다.
 - Web Push 보강:
+   - 구독 endpoint SSRF·타임아웃 방어(`apps/api/push_endpoint.py`): 등록(`POST /notifications/subscriptions`)과 발송(`PyWebPushProvider.send`) 양쪽에서 `https://` + 공인 푸시 제공자 호스트 allowlist(FCM·Mozilla·Apple·WNS·Samsung·Opera) + IP 리터럴/userinfo/비표준 포트 차단을 강제한다. 발송 시에는 DNS 해석 결과의 공용 IP 여부 확인, 리다이렉트 차단(`allow_redirects=False`, `trust_env=False`), 유한 타임아웃(`(3.0, 7.0)`초)을 함께 적용한다.
    - 구독 at-rest 암호화(옵션): `PUSH_ENCRYPT_AT_REST=true`, `PUSH_KEK=base64(32B)` 설정 시 endpoint/p256dh/auth를 AES-GCM으로 암호화 저장(접두사 `enc:v1:`), 조회/삭제는 `endpoint_hash(SHA-256)`로 결정.
    - 로그 프라이버시: 발송 로그는 endpoint의 SHA-256 해시 + 말미 16자만 저장.
    - 죽은 구독 정리: 404/410 응답 시 즉시 폐기, 관리자 `prune-logs`로 오래된 로그 정리.
@@ -33,14 +41,15 @@
 | 기능 | 환경 변수 | 기본값 | 적용 경로 |
 | --- | --- | --- | --- |
 | 전역 기본 | `RATE_LIMIT_DEFAULT` | `120/minute` | SlowAPI 미들웨어 기본값 |
-| 로그인(회원/관리자) | `RATE_LIMIT_LOGIN` | `5/minute` | `/auth/member/login`, `/auth/member/activate`, `/auth/member/change-password`, `/auth/member/password-reset/confirm`, `/auth/login` |
+| 로그인(회원/관리자) | `RATE_LIMIT_LOGIN` | `5/minute` | `/auth/member/login`, `/auth/login`, `PUT /me/` 이메일 재인증 (공용 `scope=auth_login`, `key_style=endpoint`), `/auth/member/activate`, `/auth/member/change-password`, `/auth/member/password-reset/confirm` |
+| 가입 신청 | `RATE_LIMIT_SIGNUP` | `10/hour` | `POST /auth/member/signup` (`scope=member_signup`, IP 기준) |
 | 비밀번호 재설정 메일 요청 | `RATE_LIMIT_PASSWORD_RESET` | `10/hour` | `/auth/member/password-reset/request` (IP 기준) |
 | 관리자 알림 발송 | `RATE_LIMIT_NOTIFY_SEND` | `6/minute` | `POST /notifications/admin/notifications/send` |
 | Web Push 구독/해지 | `RATE_LIMIT_SUBSCRIBE` | `30/minute` | `POST/DELETE /notifications/subscriptions` |
 | 문의 접수 | `RATE_LIMIT_SUPPORT` | `1/minute` | `POST /support/contact` |
 | 가입 승인 안내 메일 | `RATE_LIMIT_ACTIVATION_EMAIL` | `10/minute` | `POST /admin/signup-requests/{id}/send-activation-email`, `POST /admin/signup-requests/{id}/reissue-token` (두 엔드포인트가 IP당 한도를 공유, 신청 ID와 무관) |
 | 커뮤니티 게시글 작성(멤버) | `RATE_LIMIT_POST_CREATE` | `5/minute` | `POST /posts` (멤버 작성 한정) |
-| 동문 수첩 열람 요청 | `RATE_LIMIT_VIEW_REQUEST` | `10/minute` | `POST /members/{id}/view-requests` |
+| 동문 수첩 열람 요청 | `RATE_LIMIT_VIEW_REQUEST` | `10/minute` | `POST /members/{id}/view-requests` (대상 ID 무관 공용 `scope=directory_view_request`, IP·회원 ID 이중 제한) |
 
 ### 관측/로깅
 

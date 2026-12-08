@@ -192,7 +192,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Comment
-         * @description 댓글 삭제 (본인 또는 관리자)
+         * @description 댓글 삭제 (본인 또는 admin_posts 권한 관리자)
          */
         delete: operations["delete_comment_comments__comment_id__delete"];
         options?: never;
@@ -298,9 +298,7 @@ export interface paths {
         put?: never;
         /**
          * Login
-         * @description 통합 로그인 (MemberAuth 단일 경로).
-         *
-         *     레이트리밋은 이 라우터에서 1회만 차감 (서비스 함수에서는 skip).
+         * @description 통합 로그인 (MemberAuth 단일 경로, /auth/member/login과 동일 버킷 공유).
          */
         post: operations["login_auth_login_post"];
         delete?: never;
@@ -1334,6 +1332,8 @@ export interface components {
         AdminMemberUpdate: {
             /** Email */
             email?: string | null;
+            /** Current Password */
+            current_password?: string | null;
             /** Major */
             major?: string | null;
             /** Visibility */
@@ -1889,6 +1889,8 @@ export interface components {
         MemberUpdate: {
             /** Email */
             email?: string | null;
+            /** Current Password */
+            current_password?: string | null;
             /** Major */
             major?: string | null;
             /** Visibility */

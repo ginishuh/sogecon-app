@@ -10,7 +10,10 @@ from ..errors import ApiError
 from ..repositories import events as events_repo
 from ..repositories import members as members_repo
 from ..repositories import rsvps as rsvps_repo
-from .events_service import normalize_rsvp_status_for_capacity
+from .events_service import (
+    ensure_event_open_for_rsvp,
+    normalize_rsvp_status_for_capacity,
+)
 
 
 async def list_rsvps(
@@ -43,7 +46,8 @@ async def create_rsvp(
     member_id: int,
     payload: schemas.RSVPCreate,
 ) -> models.RSVP:
-    event_obj = await events_repo.get_event(db, payload.event_id)  # 존재 확인
+    event_obj = await events_repo.get_event_for_update(db, payload.event_id)
+    ensure_event_open_for_rsvp(event_obj)
     _ = await members_repo.get_member(db, member_id)  # 존재 확인
     final_status = await normalize_rsvp_status_for_capacity(
         db,

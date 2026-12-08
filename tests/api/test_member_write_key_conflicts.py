@@ -306,7 +306,13 @@ def test_profile_edit_rejects_email_used_by_other_member(
     seed_member(student_id="90070", email=owner_email)
     before = _member_email("member001")
 
-    res = member_login.put("/me/", json={"email": "owner90070@TEST.example.com"})
+    res = member_login.put(
+        "/me/",
+        json={
+            "email": "owner90070@TEST.example.com",
+            "current_password": "memberpass",
+        },
+    )
 
     assert res.status_code == HTTPStatus.CONFLICT, res.text
     assert res.json()["code"] == "member_email_already_in_use"

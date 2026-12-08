@@ -82,12 +82,16 @@ async def list_posts(
     return result.scalars().all()
 
 
-async def get_post(db: AsyncSession, post_id: int) -> models.Post:
+async def get_post(
+    db: AsyncSession, post_id: int, *, for_share: bool = False
+) -> models.Post:
     stmt = (
         select(models.Post)
         .options(selectinload(models.Post.author))
         .where(models.Post.id == post_id)
     )
+    if for_share:
+        stmt = stmt.with_for_update(read=True)
     result = await db.execute(stmt)
     post = result.scalar_one_or_none()
     if post is None:
@@ -112,9 +116,11 @@ async def get_board_post(db: AsyncSession, post_id: int) -> models.Post:
     return post
 
 
-async def get_public_post(db: AsyncSession, post_id: int) -> models.Post:
+async def get_public_post(
+    db: AsyncSession, post_id: int, *, for_share: bool = False
+) -> models.Post:
     """공개 상세용. 비공개면 존재 비노출로 post_not_found."""
-    post = await get_post(db, post_id)
+    post = await get_post(db, post_id, for_share=for_share)
     if not is_post_public(post):
         raise NotFoundError(code="post_not_found", detail="Post not found")
     return post
