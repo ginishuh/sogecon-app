@@ -114,9 +114,9 @@ export function ActivationTokenCard({
 
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-state-success">활성화 토큰</span>
-          <button type="button" className={copyBtnClass} onClick={() => copy(activation_token, '토큰')}>
-            토큰 복사
+          <span className="text-xs font-medium text-state-success">계정 활성화 코드</span>
+          <button type="button" className={copyBtnClass} onClick={() => copy(activation_token, '코드')}>
+            코드 복사
           </button>
         </div>
         <p className="break-all rounded bg-white px-3 py-2 text-xs text-text-secondary">

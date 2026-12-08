@@ -14,7 +14,7 @@ describe('design system accessibility contract', () => {
   it('has no critical axe violations across the core primitives', async () => {
     const { container } = render(
       <main>
-        <Card id="profile" heading="동문 정보" meta={<Badge variant="success">공개</Badge>}>
+        <Card id="profile" heading="동문 정보" meta={<><Badge variant="success">공개</Badge><Badge variant="warning">대기</Badge></>}>
           <div className="space-y-4">
             <Input id="name" label="이름" helperText="동문 수첩에 표시됩니다" />
             <Select id="cohort" label="기수"><option>61기</option></Select>
@@ -27,7 +27,7 @@ describe('design system accessibility contract', () => {
     );
 
     const result = await axe.run(container, {
-      rules: { 'document-title': { enabled: false }, 'color-contrast': { enabled: false } },
+      rules: { 'document-title': { enabled: false } },
     });
     expect(result.violations.map(({ id, impact }) => ({ id, impact }))).toEqual([]);
   });

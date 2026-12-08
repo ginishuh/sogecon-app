@@ -248,7 +248,7 @@ function useSignupRequestsModel() {
 
   const copyActivationToken = () => {
     if (lastApprove == null) return;
-    void copyToClipboard(lastApprove.activation_token, '활성화 토큰');
+    void copyToClipboard(lastApprove.activation_token, '계정 활성화 코드');
   };
 
   const copyActivationLink = () => {
@@ -365,6 +365,7 @@ function AdminSignupRequestsContent() {
         isApprovePending={model.approveMutation.isPending}
         isReissuePending={model.reissueMutation.isPending}
         isRejectPending={model.rejectMutation.isPending}
+        onRetry={() => void model.listQuery.refetch()}
         onApprove={(id) => {
           model.clearFeedback();
           model.approveMutation.mutate(id);

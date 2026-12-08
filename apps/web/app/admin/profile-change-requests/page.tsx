@@ -260,7 +260,16 @@ function AdminProfileChangesContent() {
       {listQuery.isLoading ? (
         <p className="text-sm text-text-muted">로딩 중…</p>
       ) : listQuery.isError ? (
-        <p className="text-sm text-state-error">목록을 불러오지 못했습니다.</p>
+        <div role="alert" className="space-y-2 rounded border border-state-error-ring bg-state-error-subtle p-4 text-sm text-state-error">
+          <p>목록을 불러오지 못했습니다.</p>
+          <button
+            type="button"
+            onClick={() => void listQuery.refetch()}
+            className="inline-flex min-h-11 items-center rounded border border-state-error-ring bg-white px-3 py-2 text-sm font-medium text-text-primary hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400"
+          >
+            다시 불러오기
+          </button>
+        </div>
       ) : items.length === 0 ? (
         <p className="text-sm text-text-muted">표시할 항목이 없습니다.</p>
       ) : (

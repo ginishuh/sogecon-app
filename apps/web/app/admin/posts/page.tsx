@@ -10,6 +10,7 @@ import { AdminAuthState } from '../../../components/admin-auth-state';
 import { HeroTargetToggle } from '../../../components/hero-target-toggle';
 import { RequirePermission } from '../../../components/require-permission';
 import { useToast } from '../../../components/toast';
+import { Button } from '../../../components/ui/button';
 import { ButtonLink } from '../../../components/ui/button-link';
 import { Select } from '../../../components/ui/select';
 import { useAuth } from '../../../hooks/useAuth';
@@ -297,6 +298,7 @@ function Pagination({ page, totalPages, total, onPrev, onNext }: PaginationProps
 type PostTableContentProps = {
   isLoading: boolean;
   isError: boolean;
+  onRetry?: () => void;
   items: Post[] | undefined;
   canManageHero: boolean;
   heroById: Map<number, HeroTargetLookupItem>;
@@ -314,6 +316,7 @@ type PostTableContentProps = {
 function PostTableContent({
   isLoading,
   isError,
+  onRetry,
   items,
   canManageHero,
   heroById,
@@ -332,8 +335,13 @@ function PostTableContent({
   }
   if (isError) {
     return (
-      <div className="py-8 text-center text-sm text-state-error">
-        데이터를 불러올 수 없습니다.
+      <div role="alert" className="space-y-3 rounded border border-state-error-ring bg-state-error-subtle px-4 py-6 text-center text-sm text-state-error">
+        <p>데이터를 불러올 수 없습니다.</p>
+        {onRetry ? (
+          <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+            다시 불러오기
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -533,6 +541,7 @@ export default function AdminPostsPage() {
         <PostTableContent
           isLoading={isLoading}
           isError={isError}
+          onRetry={() => void refetch()}
           items={data?.items}
           canManageHero={canManageHero}
           heroById={heroControls.heroById}

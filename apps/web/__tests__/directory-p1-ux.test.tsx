@@ -108,7 +108,7 @@ describe('동문 수첩 P1 UI/UX 회귀 검증', () => {
 
     renderPage();
 
-    const detailButtons = await screen.findAllByRole('button', { name: '김서강 상세 정보 보기' });
+    const detailButtons = await screen.findAllByRole('button', { name: '김서강 (61기) 상세 정보 보기' });
     fireEvent.click(detailButtons[0]);
 
     const requestBtn = await screen.findByRole('button', { name: '정보 보기 요청하기' });
@@ -117,7 +117,7 @@ describe('동문 수첩 P1 UI/UX 회귀 검증', () => {
     expect(await screen.findByText(/보기 요청을 보냈어요/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '닫기' }));
-    const updatedButtons = await screen.findAllByRole('button', { name: '김서강 상세 정보 보기' });
+    const updatedButtons = await screen.findAllByRole('button', { name: '김서강 (61기) 상세 정보 보기' });
     fireEvent.click(updatedButtons[0]);
     expect(await screen.findByText(/보기 요청을 보냈어요/)).toBeInTheDocument();
   });
@@ -133,7 +133,7 @@ describe('동문 수첩 P1 UI/UX 회귀 검증', () => {
 
     renderPage();
 
-    const detailButtons = await screen.findAllByRole('button', { name: '김서강 상세 정보 보기' });
+    const detailButtons = await screen.findAllByRole('button', { name: '김서강 (61기) 상세 정보 보기' });
     fireEvent.click(detailButtons[0]);
     fireEvent.click(await screen.findByRole('button', { name: '정보 보기 요청하기' }));
 

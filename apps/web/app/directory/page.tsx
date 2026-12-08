@@ -258,7 +258,7 @@ function DirectoryResults({
                 </p>
               </div>
               <p className="text-sm text-text-muted">{VISIBILITY_INFO[member.visibility].label}</p>
-              <Button type="button" variant="secondary" size="md" onClick={() => onMemberClick(member)} aria-label={`${member.name} 상세 정보 보기`}>
+              <Button type="button" variant="secondary" size="md" onClick={() => onMemberClick(member)} aria-label={`${member.name} (${member.cohort}기) 상세 정보 보기`}>
                 프로필 보기
               </Button>
             </li>

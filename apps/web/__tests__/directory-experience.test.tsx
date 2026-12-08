@@ -24,13 +24,13 @@ describe('동문 수첩 회원 경험', () => {
     const onClick = vi.fn();
     render(<DirectoryCard member={member} onClick={onClick} />);
 
-    expect(screen.getByRole('button', { name: 'E2E 테스트 회원 상세 정보 보기' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'E2E 테스트 회원 (177기) 상세 정보 보기' })).toBeInTheDocument();
     expect(screen.getByText('177기')).toBeInTheDocument();
     expect(screen.getByText('소속 정보 비공개')).toBeInTheDocument();
     expect(screen.getByText('모든 동문에게 공개')).toBeInTheDocument();
     expect(screen.queryByText('공개하지 않음')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'E2E 테스트 회원 상세 정보 보기' }));
+    fireEvent.click(screen.getByRole('button', { name: 'E2E 테스트 회원 (177기) 상세 정보 보기' }));
     expect(onClick).toHaveBeenCalledOnce();
   });
 

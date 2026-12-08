@@ -12,7 +12,8 @@ import {
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import type { Route } from 'next';
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
 
 import { Tabs } from '../../components/ui/tabs';
@@ -239,18 +240,35 @@ function BoardPanel(props: BoardPanelProps) {
   );
 }
 
-function BoardPageInner() {
-  const searchParams = useSearchParams();
-  const initialTab = (searchParams.get('tab') ?? 'all').toLowerCase();
+function resolveBoardTab(tabParam: string | null): BoardCategory {
+  const normalized = (tabParam ?? 'all').toLowerCase();
   const categoryKeys = BOARD_CATEGORIES.map((category) => category.key);
-  const initialCategory: BoardCategory = categoryKeys.includes(initialTab as BoardCategory)
-    ? (initialTab as BoardCategory)
-    : initialTab === 'free'
-      ? 'discussion'
-      : 'all';
-  const [category, setCategory] = useState<BoardCategory>(initialCategory);
+  if (categoryKeys.includes(normalized as BoardCategory)) {
+    return normalized as BoardCategory;
+  }
+  return normalized === 'free' ? 'discussion' : 'all';
+}
+
+function BoardPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [category, setCategory] = useState<BoardCategory>(() => resolveBoardTab(tabParam));
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  useEffect(() => {
+    setCategory(resolveBoardTab(tabParam));
+  }, [tabParam]);
+
+  const handleCategoryChange = (nextCategory: BoardCategory) => {
+    setCategory(nextCategory);
+    const nextParams = new URLSearchParams(searchParams.toString());
+    if (nextCategory === 'all') nextParams.delete('tab');
+    else nextParams.set('tab', nextCategory);
+    const qs = nextParams.toString();
+    router.replace?.((qs ? `/board?${qs}` : '/board') as Route, { scroll: false });
+  };
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -342,8 +360,8 @@ function BoardPageInner() {
         <Tabs
           aria-label="게시 유형"
           variant="editorial"
-          defaultIndex={selectedIndex}
-          onChange={(index) => setCategory(BOARD_CATEGORIES[index]?.key ?? 'all')}
+          index={selectedIndex}
+          onChange={(index) => handleCategoryChange(BOARD_CATEGORIES[index]?.key ?? 'all')}
           items={BOARD_CATEGORIES.map((item) => ({ id: item.key, label: item.label, content: panel }))}
         />
       </div>

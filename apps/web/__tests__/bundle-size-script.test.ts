@@ -62,6 +62,23 @@ describe('Next 16 번들 크기 스크립트', () => {
     expect(result.stdout).toContain('Measured JS chunks: 2');
   });
 
+  it('Next 16.5 IIFE 압축 형식의 client manifest도 계측한다', () => {
+    const fixture = createFixture(`(() => {
+const p0 = "/_next/static/chunks/";
+const s = [p0+"app/posts/%5Bid%5D/page.js"];
+const l = [[s[0]]];
+const e = (id, chunks, async = false) => ({ id, name: "*", chunks, async });
+const m = {"clientModules":{"[project]/apps/web/app/posts/[id]/page.tsx":e(1,l[0])}};
+(globalThis.__RSC_MANIFEST ??= {})["/posts/[id]/page"] = m;
+})();`);
+
+    const result = runBundleCheck(fixture);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Measurement mode: next16-client-reference-manifest');
+    expect(result.stdout).toContain('Measured JS chunks: 2');
+  });
+
   it('손상된 client manifest를 성공으로 처리하지 않는다', () => {
     const fixture = createFixture('globalThis.__RSC_MANIFEST["/posts/[id]/page"]={};');
 
